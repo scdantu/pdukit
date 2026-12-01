@@ -88,6 +88,26 @@ warning names cards that are slow in double precision.  The GPU must also
 hold the matrices above, so on an 8 GB card with 32 shifts D = residues x K
 must stay below about 3,800 (e.g. 300 residues at K = 12).
 
+**Settings to start from.**  From the T4L and synaptotagmin ensembles
+(Dec 2026):
+
+- `rse-mode = fixed` with `rse-components = 10`.  Auto K grows as the lag
+  shortens (15 at 100 ps, 5 at 10 ns on T4L), and memory grows with
+  (residues x K)^2, so the automatic choice is what makes short lags
+  expensive.  Holding K at 10 did not change which units are found:
+  they still coarsen with the lag exactly as they do under auto K.
+- `stride` is the other lever, because the workspace also grows with the
+  number of frames.  Remember that `lag` and `highpass-window` are
+  counted in strided frames, so divide them by the same factor.
+  Thinning by 2 is free (the null threshold moves less than the seed
+  noise).  Thinning by 5 moves it by about 4 per cent and reports
+  coarser units, so use it when memory forces you to, not by default.
+- A lag scan from 100 ps to 1 ns is usually enough to see units coarsen.
+- Below about 500 ps the membership itself depends on K (co-membership
+  between two K values agrees at only 0.55-0.75), so quote the K you
+  used with any short-lag result.  At 500 ps and above, any K from 8 up
+  agrees to 0.84-0.95 and the choice stops mattering.
+
 ## All settings
 
 The last column lists the shipped presets that change the option from its default, with their value.

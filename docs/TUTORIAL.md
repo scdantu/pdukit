@@ -180,6 +180,36 @@ pdu compare out/a out/b      # do two runs find the same units?
 
 Use these for lag scans, mutants, and replicas split into halves.
 
+### 5f. Across lags, repeats and references
+
+One run is one partition of one data set found by one search.  These
+compare runs with each other.
+
+```bash
+pdu track    RUN_100ps RUN_500ps ... -o tables/   # residues and units across lags
+pdu ensemble RUN... -o tables/                    # membership as a field
+pdu refmodes RUN -f rep*.xtc -s top.pdb -o tables/  # units vs fixed references
+pdu converge FULL RUN... -o tables/               # how much trajectory was needed
+```
+
+`pdu ensemble` needs runs made with `--set ensemble-repeats=N`, which
+repeats only the search (the workspace and the calibration are built
+once and shared, so N searches cost far less than N runs and no extra
+memory).  Each run then writes `membership_ensemble.npz`: how often each
+pair of residues ends up in the same unit.  Given runs at several lags,
+and optionally several groups of replicas (`--set
+discovery-replicas=0,1,2,3`), it splits that variation into the part due
+to the lag, the part due to which replicas were used, and the part due
+to the search itself, and labels each residue chassis, adaptive or
+unconverged.  Pass `--group-scale 4` when the replica groups overlap by
+four fifths, as a leave-one-fifth-out jackknife does.
+
+| table | one row per |
+|---|---|
+| `ensemble_pairs.csv` | residue pair: mean co-membership, variance shares, verdict |
+| `ensemble_residues.csv` | residue: partner stability, companions, verdict |
+| `ensemble_grid.csv` | run: where it sits on the lag x group grid |
+
 ## 6. Common problems
 
 | Problem | Fix |
@@ -190,6 +220,6 @@ Use these for lag scans, mutants, and replicas split into halves.
 | Atom count differs between topology and trajectory | strip the same atoms in both |
 | Many units flagged low evidence | more seeds (`--set dec-seeds=64`), more or longer replicas |
 | High unassigned % | try other lags; check replicas really are independent |
-| Stopped with `not enough RAM` (or killed) | the workspace needs about (6 + 2 x n-null) x (residues x K)^2 x 8 bytes; the message gives settings that fit: fewer modes (`rse-max-components`) or fewer shifts (`n-null`) |
+| Stopped with `not enough RAM` (or killed) | the workspace needs about (6 + 2 x n-null) x (residues x K)^2 x 8 bytes; the message gives settings that fit. First set `rse-mode=fixed rse-components=10` (auto K is largest at short lags, and memory grows with K^2); then fewer shifts (`n-null`), or `stride=2` with `lag` and `highpass-window` divided by 2 (free; `stride=5` saves more but reports coarser units) |
 | Run too slow | use a GPU (`.[gpu]`, `--set backend=...`), or the Slurm scripts |
 | Want to know what a setting does | `pdu run -h`, `docs/OPTIONS.md` |
