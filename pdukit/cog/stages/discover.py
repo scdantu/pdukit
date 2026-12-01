@@ -153,7 +153,7 @@ class DiscoverUnitsStage:
                 state.ws,
                 n_boot=args.cohesion_boot,
                 min_blocks=args.cohesion_blocks,
-                seed=args.seed + 31,
+                seed=state.cal_seed + 31,
                 log=log,
             )
             if len(boot) < 2:
@@ -210,7 +210,7 @@ class DiscoverUnitsStage:
                 state.ws,
                 n_boot=args.cohesion_boot,
                 min_blocks=args.cohesion_blocks,
-                seed=args.seed + 31,
+                seed=state.cal_seed + 31,
                 log=log,
             )
         if boot:
@@ -255,7 +255,7 @@ class DiscoverUnitsStage:
             return
         blk = blockiness(
             state.rho_all, cores, n_random=200,
-            rng=np.random.default_rng(args.seed + 71),
+            rng=np.random.default_rng(state.cal_seed + 71),
         )
         state.results["blockiness"] = blk
         log(

@@ -70,6 +70,8 @@ class RunState:
         self.theta_pair = None
         self.engine_probe = None
         self.cal = None
+        # seed the data-side bootstrap keeps across ensemble repeats
+        self.cal_seed = int(getattr(args, 'seed', 0))
         self.add_gate = None
         self.protect = None
         self.coh = None

@@ -1,4 +1,4 @@
-# pdu — COG (v1.0.5a4)
+# pdu — COG (v1.0.5a5)
 
 > **Alpha release.** The method and the code are under active development; interfaces, output
 > formats and defaults may change before v1.0. Internally this is algorithm lineage "COG 2.1".
@@ -8,7 +8,7 @@ residues whose motions are coupled to each other more strongly than to the rest 
 protein, at a chosen lag time and for chosen per-residue features. It uses dynamics only;
 spatial contacts are not used in the search or in the baselines.
 
-This repository is the alpha pre-release (`v1.0.5a4`) of the COG pipeline (`pdukit` Python package).
+This repository is the alpha pre-release (`v1.0.5a5`) of the COG pipeline (`pdukit` Python package).
 It is the code behind the T4 lysozyme and synaptotagmin-1 C2A analyses.
 
 Every unit is scored two ways:
@@ -154,6 +154,47 @@ cluster; see [`pdukit/hpc/slurm/README.md`](pdukit/hpc/slurm/README.md).
 `results.json` (everything), `units.csv`, `units_stable.csv`, `unit_directions.csv`,
 `unit_cohesion.csv`, `secondary_assignments.csv`, `residue_ledger.csv`, `calibration.json`,
 `pdu_out.ppf` (the resolved settings). Use `pdu export` for tables; see the tutorial.
+
+## After a run
+
+```bash
+pdu export    RUN -o tables/          # the tables of one run
+pdu converge  RUN... -o tables/       # how much trajectory a run needed
+pdu track     RUN... -o tables/       # residues and units across lag times
+pdu refmodes  RUN -f *.xtc -s top.pdb -o tables/   # units vs fixed references
+pdu ensemble  RUN... -o tables/       # membership as a field (see below)
+```
+
+### Membership as a field
+
+One run gives one partition.  `--ensemble-repeats N` repeats only the
+*search* N times on the same workspace and calibration, which is the
+cheap part of a run (in the 27 Nov T4L finals the workspace and the
+calibration were 780 of 1385 seconds, and every repeat shares them, so
+memory does not rise).  Each run then also writes
+`membership_ensemble.npz`: the fraction of repeats in which each pair of
+residues sits in the same unit core.
+
+```bash
+pdu run -p t4l.ppf --set ensemble-repeats=20 -o run_100ps ...
+pdu run -p t4l.ppf --set ensemble-repeats=20 discovery-replicas=0,1,2,3 ...
+pdu ensemble run_* -o tables/
+```
+
+`pdu ensemble` puts the runs on a grid of lag time by replica group and
+splits the variance of every pair:
+
+    C_ij(tau, c) = mu + a(tau) + b(c) + (ab)(tau, c) + eps(seed)
+
+`a` is the physics (co-membership really changes with timescale), `b` is
+sampling, `eps` is the randomness of the search.  Whether `a` is real is
+decided against a permutation floor, not an F test, because C is a
+proportion.  A residue unassigned in a repeat is a *missing* observation,
+not a zero.  `pdukit/params/ensemble/submit_ensemble.sh` submits the two
+tiers of the protocol.  Its replica groups overlap (each leaves out a
+fifth), which keeps near-full power but makes the groups differ less
+than independent ones would, so pass `--group-scale 4` to read `b` as
+a whole-data variance.
 
 ## Tests
 

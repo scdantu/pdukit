@@ -400,12 +400,13 @@ class Config(Mapping):
             fail("pair-features needs coordinates (MD data)")
         if a["pair_features"] and a["backend"] == "schur":
             fail("pair-features cannot be used with backend = schur")
-        if a["n_holdout"] is not None and (
+        if a["n_holdout"] and (
             a["discovery_replicas"] is not None
             or a["holdout_replicas"] is not None
         ):
             fail("n-holdout cannot be combined with discovery-replicas "
-                 "or holdout-replicas")
+                 "or holdout-replicas (n-holdout = 0 is fine: it only "
+                 "says nothing is held out)")
 
 
 Options = Config  # old name, kept for one release

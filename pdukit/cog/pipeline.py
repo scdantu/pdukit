@@ -7,6 +7,7 @@ from pathlib import Path
 from pdukit.cog.runinfo import limit_threads
 from pdukit.cog.scoring.scorer import VERSION
 from pdukit.cog.stages.discover import DiscoverUnitsStage, ReportModesStage
+from pdukit.cog.stages.ensemble import MembershipEnsembleStage
 from pdukit.cog.stages.prepare import (
     LoadFeaturesStage,
     PreprocessStage,
@@ -36,6 +37,7 @@ STAGES = (
     BuildGraphStage,
     CalibrateStage,
     DiscoverUnitsStage,
+    MembershipEnsembleStage,
     ReportModesStage,
 )
 
@@ -44,7 +46,7 @@ class Pipeline:
     """Runs the stages in order and writes ``results.json`` as it goes.
 
     ``Pipeline(RunState(settings)).run()`` is a whole run.  ``stages`` is
-    a sequence of stage classes (default: all nine, in the order of
+    a sequence of stage classes (default: all ten, in the order of
     ``STAGES``).
     """
 

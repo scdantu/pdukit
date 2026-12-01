@@ -12,6 +12,7 @@ stage finishes:
     bootstrap_rho.npz       bootstrap draws of the pair coupling
     incoming_*.csv / .json  growth, merge, split and port tables
     residue_affinity*.csv   every residue's affinity to every unit
+    membership_ensemble.*   co-membership over repeated searches
     global_mode_*.csv / ... mode recovery tables and report
 
 The tables are written by the functions in `results.stage_files`.
@@ -91,6 +92,25 @@ class ResultsWriter:
             for r in summary
         ]
         CsvWriter(self.out / "residue_affinity_summary.csv").write(flat)
+
+    def write_ensemble(self, *, cores, extended, meta, **arrays):
+        """Co-membership over the repeats of a membership ensemble.
+
+        ``membership_ensemble.npz`` holds the mean co-membership, the
+        number of repeats in which both residues were assigned, the
+        per-repeat assignment and class codes, the seeds and the partner
+        stability; ``membership_ensemble_cores.json`` keeps the ragged
+        cores and the extended sets (core + ports) themselves, so
+        either basis can be used afterwards.
+        """
+        np.savez_compressed(
+            self.out / "membership_ensemble.npz",
+            meta=json.dumps(meta), **arrays,
+        )
+        with (self.out / "membership_ensemble_cores.json").open("w") as fh:
+            json.dump(
+                {"meta": meta, "cores": cores, "extended": extended}, fh
+            )
 
     def write_mode_recovery(self, report):
         """Global-mode recovery report and tables."""

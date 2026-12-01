@@ -370,7 +370,10 @@ class FeatureSource:
             f"({time.perf_counter() - t:.1f}s)"
         )
         if path is not None:
-            tmp = path.with_suffix(".tmp.npz")
+            # unique per process: several array tasks at the same lag
+            # build the same features at once and would otherwise write
+            # one temporary file over each other before the rename
+            tmp = path.with_suffix(f".{os.getpid()}.tmp.npz")
             extra = {} if spectra is None else {"tica_spectra": spectra}
             extra["rse_report"] = json.dumps(_jsonable(report))
             np.savez(

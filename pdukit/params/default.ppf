@@ -331,6 +331,19 @@ mode-units = extended
 ; re-tests each parent
 merge-overlap = 0.5
 
+; repeat discovery this many times with different growth seeds (1 = off),
+; reusing the workspace and the calibration; writes membership_ensemble.npz
+; with C_ij over the repeats
+ensemble-repeats = 1
+
+; offset between the growth seeds of consecutive ensemble repeats
+ensemble-seed-step = 1000
+
+; let the calibration and bootstrap RNG follow each repeat seed too (by
+; default they stay at the base seed, so the repeats measure the randomness
+; of the search, not a drifting threshold)
+no-ensemble-fixed-calibration = 0
+
 ; bootstrap resamples for the cohesion noise margin
 cohesion-boot = 20
 

@@ -234,6 +234,9 @@ The search itself: high-pass filtering and its window scan, seeds, growth (add t
 | `mode-units` | extended | extended, core | units given to global-mode recovery after splitting: core + ports (extended) or cores only |  |
 | `score-sets` | unset |  | JSON file of fixed residue sets (zero-based); score their incoming/outgoing channels and cohesion instead of searching. Sets with mode_unit true are used for global-mode recovery |  |
 | `merge-overlap` | 0.5 |  | incoming split path: before splitting, group grown supports (best nu_in first) into families when they share at least this fraction of the smaller of the support and the family's majority core; parent = union if its nu_in is not higher than the best member's, else the best member; the split then re-tests each parent |  |
+| `ensemble-repeats` | 1 |  | repeat discovery this many times with different growth seeds (1 = off), reusing the workspace and the calibration; writes membership_ensemble.npz with C_ij over the repeats |  |
+| `ensemble-seed-step` | 1000 |  | offset between the growth seeds of consecutive ensemble repeats |  |
+| `no-ensemble-fixed-calibration` | on |  | let the calibration and bootstrap RNG follow each repeat seed too (by default they stay at the base seed, so the repeats measure the randomness of the search, not a drifting threshold) |  |
 | `cohesion-boot` | 20 |  | bootstrap resamples for the cohesion noise margin | planted_fast: 8, synthetic100: 8, synthetic36: 8 |
 | `cohesion-blocks` | 20 |  | at least this many blocks (whole replicas if there are enough, else replicas split in contiguous blocks) |  |
 | `null-cal-tol` | 0.15 |  | 'auto' window = the smallest window whose null threshold is within this fraction of the lowest one in the scan |  |

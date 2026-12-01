@@ -42,6 +42,7 @@ PHASES = {
     "DEF": "PDU definition",
     "VER": "verification",
     "CMP": "comparison with COG 1",
+    "ENS": "membership ensemble",
     "MOD": "global-mode recovery",
     "OUT": "output",
 }

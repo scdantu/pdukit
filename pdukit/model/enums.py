@@ -107,5 +107,6 @@ class Phase(Choice):
     DEF = "DEF"
     VER = "VER"
     CMP = "CMP"
+    ENS = "ENS"
     MOD = "MOD"
     OUT = "OUT"

@@ -27,6 +27,7 @@ MODULES = {
     "score-bench": "score pdu bench runs against the planted answer",
     "converge": "how much trajectory is needed? compare with a full run",
     "track": "follow residues and units across lag times",
+    "ensemble": "membership as a field: C_ij over lag, data and seed",
     "refmodes": "units vs fixed reference global modes (C-alpha, dihedral)",
 }
 
@@ -103,6 +104,8 @@ def main(argv=None):
         from pdukit.analysis.convergence import main as run_module
     elif module == "track":
         from pdukit.analysis.track import main as run_module
+    elif module == "ensemble":
+        from pdukit.analysis.ensemble import main as run_module
     elif module == "refmodes":
         from pdukit.cog.reference_modes import main as run_module
     else:
