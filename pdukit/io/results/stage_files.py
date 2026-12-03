@@ -6,8 +6,13 @@ the files named below.  ``results.json``, ``calibration.json``,
 
     write_incoming_tables   incoming_growth.csv, incoming_candidates.csv,
                             incoming_proposals.csv
+
+Each table keeps the 0-based ``residue`` index (for joins) and adds the
+topology numbers beside it: ``resid`` and ``chain`` for one residue,
+``<column>_resid`` for a residue list (see `pdukit.model.numbering`).
     write_merge             incoming_merge.json, incoming_merge_frequency.csv,
-                            incoming_merged_parents.csv
+                            incoming_merged_parents.csv,
+                            incoming_merge_families.csv
     write_split             incoming_split.json, incoming_split_boundaries.csv,
                             incoming_split_units.csv
     write_classes           incoming_ports.json, incoming_residue_classes.csv,
@@ -24,10 +29,24 @@ import csv
 import json
 from pathlib import Path
 
+from pdukit.model.numbering import Numbering, insert_after
 
-def write_incoming_tables(outdir, result):
-    """Write candidate membership, accepted paths, and rejected proposals."""
+
+def _num(numbering):
+    """Return the run's numbering, or resid = index + 1 without one."""
+    return numbering if numbering is not None else Numbering.fallback()
+
+
+def write_incoming_tables(outdir, result, numbering=None):
+    """Write candidate membership, accepted paths, and rejected proposals.
+
+    Every residue index column has a topology-number twin beside it:
+    ``residues`` -> ``residues_resid``, ``added_residue`` ->
+    ``added_residue_resid``, ``candidate_residue`` ->
+    ``candidate_residue_resid``.
+    """
     outdir = Path(outdir)
+    num = _num(numbering)
     metrics = [
         "nu_in",
         "nu_out",
@@ -43,6 +62,11 @@ def write_incoming_tables(outdir, result):
     ]
 
     def write(name, rows, fields):
+        singles = [f for f in fields if f.endswith("_residue")]
+        lists = [f for f in fields if f.endswith("residues")]
+        for f in singles + lists:
+            fields = insert_after(fields, f, [f"{f}_resid"])
+        rows = (num.annotate(r, single=singles, lists=lists) for r in rows)
         with (outdir / name).open("w", newline="") as stream:
             writer = csv.DictWriter(
                 stream, fieldnames=fields, extrasaction="ignore"
@@ -93,9 +117,10 @@ def write_incoming_tables(outdir, result):
     )
 
 
-def write_merge(outdir, merge):
-    """Write family parents and per-residue membership frequencies."""
+def write_merge(outdir, merge, numbering=None):
+    """Write family parents, family sizes and per-residue frequencies."""
     outdir = Path(outdir)
+    num = _num(numbering)
     (outdir / "incoming_merge.json").write_text(
         json.dumps(
             {
@@ -137,6 +162,7 @@ def write_merge(outdir, merge):
                 "core",
                 "majority",
                 "union",
+                "residues_resid",
             ]
         )
         for f in merge["families"]:
@@ -163,21 +189,57 @@ def write_merge(outdir, merge):
                     " ".join(map(str, f["core"])),
                     " ".join(map(str, f["majority"])),
                     " ".join(map(str, f["union"])),
+                    " ".join(map(str, num.resids(f["residues"]))),
+                ]
+            )
+    with (outdir / "incoming_merge_families.csv").open(
+        "w", newline=""
+    ) as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(
+            [
+                "family",
+                "n_members",
+                "union_size",
+                "union_fraction",
+                "core_size",
+                "majority_size",
+                "parent_size",
+                "decision",
+            ]
+        )
+        for f in merge["families"]:
+            writer.writerow(
+                [
+                    f["family"],
+                    f.get("n_members", len(f["members"])),
+                    f["union_size"],
+                    "" if f.get("union_fraction") is None
+                    else f["union_fraction"],
+                    f.get("core_size", len(f["core"])),
+                    f.get("majority_size", len(f["majority"])),
+                    f["size"],
+                    f["decision"],
                 ]
             )
     with (outdir / "incoming_merge_frequency.csv").open(
         "w", newline=""
     ) as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(["family", "residue", "frequency"])
+        writer.writerow(["family", "residue", "resid", "chain", "frequency"])
         for f in merge["families"]:
-            for r, v in sorted(f["residue_frequency"].items()):
-                writer.writerow([f["family"], r, f"{v:.4f}"])
+            for r, v in sorted(
+                f["residue_frequency"].items(), key=lambda kv: int(kv[0])
+            ):
+                writer.writerow(
+                    [f["family"], r, num.resid(r), num.chain(r), f"{v:.4f}"]
+                )
 
 
-def write_split(outdir, result):
+def write_split(outdir, result, numbering=None):
     """Write the hierarchy, final supports, and directional cut diagnostics."""
     outdir = Path(outdir)
+    num = _num(numbering)
     (outdir / "incoming_split.json").write_text(json.dumps(result, indent=1))
     for name, rows, fields in (
         (
@@ -187,6 +249,7 @@ def write_split(outdir, result):
                 "unit",
                 "size",
                 "residues",
+                "residues_resid",
                 "node_ids",
                 "root_ids",
                 "cohesion",
@@ -205,6 +268,8 @@ def write_split(outdir, result):
                 "node",
                 "side",
                 "residue",
+                "resid",
+                "chain",
                 "incoming_within_vs_sibling_auc",
                 "outgoing_within_vs_sibling_auc",
             ],
@@ -219,6 +284,7 @@ def write_split(outdir, result):
             )
             writer.writeheader()
             for row in rows:
+                row = num.annotate(row, lists=("residues",))
                 writer.writerow(
                     {
                         k: " ".join(map(str, v)) if isinstance(v, list) else v
@@ -228,12 +294,15 @@ def write_split(outdir, result):
                 )
 
 
-def write_classes(outdir, result):
+def write_classes(outdir, result, numbering=None):
     """Write incoming_ports.json and the per-residue class table to outdir."""
     outdir = Path(outdir)
+    num = _num(numbering)
     (outdir / "incoming_ports.json").write_text(json.dumps(result, indent=1))
     fields = [
         "residue",
+        "resid",
+        "chain",
         "cls",
         "unit",
         "tested_unit",
@@ -255,7 +324,7 @@ def write_classes(outdir, result):
         )
         w.writeheader()
         for row in result["residues"]:
-            w.writerow(row)
+            w.writerow(num.annotate(row))
     ufields = [
         "unit",
         "core_size",
@@ -280,6 +349,9 @@ def write_classes(outdir, result):
         "core",
         "ports",
         "extended",
+        "core_resid",
+        "ports_resid",
+        "extended_resid",
     ]
     with (outdir / "incoming_units_extended.csv").open("w", newline="") as fh:
         w = csv.DictWriter(
@@ -287,6 +359,7 @@ def write_classes(outdir, result):
         )
         w.writeheader()
         for u in result["units"]:
+            u = num.annotate(u, lists=("core", "ports", "extended"))
             w.writerow(
                 {
                     k: " ".join(map(str, v)) if isinstance(v, list) else v

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pdukit.cog.runinfo import _environment
+from pdukit.cog.runinfo import _environment, package_version
 from pdukit.cog.scoring import scorer as flux_scorer
 from pdukit.cog.scoring.scorer import STATISTIC, VERSION
 from pdukit.io.results.writer import ResultsWriter
@@ -36,6 +36,7 @@ class RunState:
         repo_root = Path(__file__).resolve().parents[2]
         self.results = {
             "version": VERSION,
+            "pdukit_version": package_version(),
             "statistic": STATISTIC,
             "args": _settings_dict(args),
             "environment": _environment(repo_root),
@@ -53,6 +54,7 @@ class RunState:
         self.spectra = None
         self.rse_report = None
         self.n_res = 0
+        self.numbering = None  # topology residue numbers (prepare stage)
         self.pair_all = None
         # replica split and preprocessing
         self.n_rep = 0

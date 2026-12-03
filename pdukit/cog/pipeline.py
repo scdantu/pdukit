@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pdukit.cog.runinfo import limit_threads
+from pdukit.cog.runinfo import limit_threads, package_version
 from pdukit.cog.scoring.scorer import VERSION
 from pdukit.cog.stages.discover import DiscoverUnitsStage, ReportModesStage
 from pdukit.cog.stages.ensemble import MembershipEnsembleStage
@@ -77,7 +77,7 @@ class Pipeline:
         logfile = set_file(Path(state.out) / "pdu.log")
         threads, cores, undo = limit_threads(getattr(args, "nt", -1))
         try:
-            log(f"{VERSION} run -> {state.out}")
+            log(f"pdukit {package_version()} ({VERSION}) run -> {state.out}")
             log(
                 f"threads {threads} of {cores} cores  device "
                 f"{getattr(args, 'device', None) or 'cpu'}"

@@ -41,6 +41,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pdukit.io.results.reader import load_numbering
 from pdukit.io.tables import CsvWriter
 from pdukit.numerics.ensemble import CLASSES, decompose, permutation_floor
 from pdukit.numerics.ensemble import verdicts as pair_verdicts
@@ -82,6 +83,7 @@ class EnsembleRun:
         key = "extended" if basis == "extended" else "cores"
         self.cores = sets.get(key) or sets["cores"]
         self.basis = basis
+        self.numbering = load_numbering(self.path, self.n_res)
 
     def pair_matrix(self, iu):
         """Return (pairs, repeats) co-membership and validity, 0/1."""
@@ -177,6 +179,7 @@ def residue_rows(runs, stats, iu, n_res, verdict, share_tau, noise,
         np.vstack([r.assigned.mean(axis=0) for r in runs]), axis=0
     )
     cls = np.concatenate([r.classes.reshape(-1, n_res) for r in runs], axis=0)
+    num = runs[0].numbering
     rows = []
     for i in range(n_res):
         idx = np.array(order[i], dtype=int)
@@ -193,7 +196,8 @@ def residue_rows(runs, stats, iu, n_res, verdict, share_tau, noise,
             noise_share = np.nanmedian(noise[keep]) if keep.size else np.nan
         rows.append({
             "residue": i,
-            "residue_1based": i + 1,
+            "resid": num.resid(i),
+            "chain": num.chain(i),
             "partner_stability": _r(stability[i]),
             "assigned_fraction": _r(assigned[i]),
             **{f"class_{c}": round(mix[c] / tot, 3) for c in CLASSES},
@@ -252,10 +256,11 @@ def write_tables(runs, outdir, n_perm=200, seed=0, top=10,
             key: np.where(tot > 0, stats[key] / tot, np.nan)
             for key in ("ss_tau", "ss_group", "ss_inter", "ss_seed")
         }
+    num = runs[0].numbering
     pairs = [
         {
             "i": int(i), "j": int(j),
-            "i_1based": int(i) + 1, "j_1based": int(j) + 1,
+            "i_resid": num.resid(i), "j_resid": num.resid(j),
             "mean_C": _r(stats["mean"][p]),
             "n_valid": int(stats["n_valid"][p]),
             "share_lag": _r(shares["ss_tau"][p]),

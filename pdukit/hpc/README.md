@@ -10,4 +10,5 @@ Anything given at submission (`sbatch --export=ALL,PDU_VENV=...`) overrides
 the file only if the file does not set it, so keep one place per setting.
 
 Folders: `slurm/` (benchmark, fast test, T4L and Syt runs), `mdcath/`
-(pdu on mdCATH domains).
+(pdu on mdCATH domains), `young/` (UCL MMM Hub Young-ng: environment and
+the T4L submit script for the pip-installed pdukit).

@@ -156,3 +156,37 @@ def load_xtc_segments(
         verbose,
     )
     return np.concatenate(blocks, axis=0), segments, meta
+
+
+def read_residues(topology, atom_selection="CA"):
+    """Residue number, chain and name of the selected atoms, in order.
+
+    Reads the topology only (no trajectory).  The atoms are those
+    `load_xtc_segments` keeps, so record ``i`` is residue index ``i`` of
+    the run.  The chain is the chain identifier when the file has one,
+    else the segment identifier (``""`` for a lone ``SYSTEM``/``PROT``
+    segment).  Returns ``[{"resid", "chain", "resname"}]``.
+    """
+    import warnings
+
+    import MDAnalysis
+
+    warnings.filterwarnings("ignore", category=UserWarning)
+    sel = {"CA": "protein and name CA", "all": "protein"}.get(
+        atom_selection, atom_selection
+    )
+    u = MDAnalysis.Universe(topology)
+    atoms = u.select_atoms(sel)
+    chains = None
+    if hasattr(atoms, "chainIDs"):
+        chains = [str(c).strip() for c in atoms.chainIDs]
+    if not chains or not any(chains):
+        chains = [str(s).strip() for s in atoms.segids]
+        if len(set(chains)) <= 1 and chains and chains[0] in (
+            "", "SYSTEM", "PROT", "PROA", "seg_0_Protein_A", "A"
+        ):
+            chains = [c if c == "A" else "" for c in chains]
+    return [
+        {"resid": int(a.resid), "chain": c, "resname": str(a.resname)}
+        for a, c in zip(atoms, chains)
+    ]

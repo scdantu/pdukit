@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from pdukit.io.results.reader import ResultsReader
+from pdukit.model.numbering import Numbering
 from pdukit.numerics import confidence
 
 REPORT_TABLES = (
@@ -50,6 +51,15 @@ def _cell(value):
     if isinstance(value, dict):
         return json.dumps(value)
     return str(value)
+
+
+def _num(r):
+    """Topology numbering of a run (index + 1 for older runs)."""
+    if hasattr(r, "numbering"):
+        return r.numbering()
+    return Numbering.from_any(
+        r.get("residues"), (r.get("data") or {}).get("n_residues")
+    )
 
 
 def _records(rows, first=None):
@@ -152,6 +162,11 @@ def _units(r):
                 "auc_driver": s.get("auc_driver"),
             }
         )
+    num = _num(r)
+    rows = [
+        num.annotate(row, lists=("residues", "ports", "extended"))
+        for row in rows
+    ]
     score = {r["unit"]: r for r in confidence.unit_scores(r)}
     for row in rows:
         sc = score.get(row["unit"], {})
@@ -174,7 +189,8 @@ def _rcs(r):
         }
         for i, d in sorted(confidence.residue_scores(r).items())
     ]
-    return _records(rows)
+    num = _num(r)
+    return _records([num.annotate(row) for row in rows])
 
 
 def _candidates(r):
@@ -182,7 +198,9 @@ def _candidates(r):
         {k: v for k, v in u.items() if k not in ("rho_in", "rho_out")}
         for u in r.get("units_discovery") or []
     ]
-    return _records(rows, ["unit", "size", "residues"])
+    num = _num(r)
+    rows = [num.annotate(row, lists=("residues",)) for row in rows]
+    return _records(rows, ["unit", "size", "residues", "residues_resid"])
 
 
 def _families(r):
@@ -228,8 +246,12 @@ def _ports(r):
 
 
 def _classes(r):
-    rows = (r.get("incoming_ports") or {}).get("residues") or []
-    return _records(rows, ["residue", "cls", "unit"])
+    num = _num(r)
+    rows = [
+        num.annotate(row)
+        for row in (r.get("incoming_ports") or {}).get("residues") or []
+    ]
+    return _records(rows, ["residue", "resid", "chain", "cls", "unit"])
 
 
 def _edges(r):

@@ -122,3 +122,44 @@ def test_feature_cache_temp_name_is_unique_per_process():
     assert "getpid" in line, line
     name = Path("feats_abc.npz").with_suffix(f".{os.getpid()}.tmp.npz").name
     assert re.fullmatch(r"feats_abc\.\d+\.tmp\.npz", name)
+
+
+class _SizeState:
+    """Just enough state for the candidate-size cap."""
+
+    def __init__(self, n_res, max_size=120, max_unit=120, frac=0.0):
+        self.n_res = n_res
+        self.args = type("A", (), dict(
+            max_size=max_size, max_unit=max_unit, max_size_fraction=frac))()
+
+
+def test_candidate_cap_is_a_share_of_the_protein():
+    """max-size-fraction suits any length; max-size alone does not."""
+    stage = MembershipEnsembleStage  # same module namespace
+    from pdukit.cog.stages.discover import DiscoverUnitsStage
+
+    d = DiscoverUnitsStage()
+    assert d._max_size(_SizeState(164, frac=0.25)) == 41      # ceil(0.25*164)
+    assert d._max_size(_SizeState(60, frac=0.25)) == 15
+    # on a big domain the cap only bites if max-size allows it through
+    assert d._max_size(_SizeState(500, max_size=200, max_unit=200,
+                                  frac=0.25)) == 125
+    assert d._max_size(_SizeState(500, frac=0.25)) == 120   # max-size wins
+    assert stage is MembershipEnsembleStage
+
+
+def test_candidate_cap_off_by_default_and_never_raises_the_limit():
+    from pdukit.cog.stages.discover import DiscoverUnitsStage
+
+    d = DiscoverUnitsStage()
+    assert d._max_size(_SizeState(164)) == 120                # unchanged
+    # a fraction larger than max-size must not loosen it
+    assert d._max_size(_SizeState(164, max_size=20, frac=0.9)) == 20
+    # and never larger than the protein minus one
+    assert d._max_size(_SizeState(10, max_size=120, frac=0.0)) == 9
+
+
+def test_candidate_cap_keeps_at_least_two_residues():
+    from pdukit.cog.stages.discover import DiscoverUnitsStage
+
+    assert DiscoverUnitsStage()._max_size(_SizeState(20, frac=0.01)) == 2

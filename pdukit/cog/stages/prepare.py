@@ -15,6 +15,7 @@ from pdukit.cog.features import (
     tica_spectrum_summary,
 )
 from pdukit.cog.scoring.pair import pair_distance_features
+from pdukit.model.numbering import Numbering, set_current
 from pdukit.runlog import log
 
 
@@ -77,6 +78,17 @@ class LoadFeaturesStage:
             "segments": [list(s) for s in state.segments],
             **data["meta"],
         }
+        records = state.source.residues() if state.source else None
+        if records is not None and len(records) != state.n_res:
+            log(f"!! topology has {len(records)} residues but the features "
+                f"{state.n_res}; numbering residues index + 1")
+            records = None
+        state.numbering = Numbering.from_any(records, state.n_res)
+        set_current(state.numbering)
+        state.writer.numbering = state.numbering
+        results["residues"] = state.numbering.records(state.n_res)
+        state.writer.write_residues(results["residues"])
+        log(state.numbering.summary())
         if data["truth"] is not None:
             results["truth"] = {
                 k: v for k, v in data["truth"].items() if k != "K"

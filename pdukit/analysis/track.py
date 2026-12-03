@@ -50,6 +50,7 @@ class LagRun:
         a = r.get("args", {})
         self.lag_ps = float(a.get("lag") or 0) * float(a.get("frame_ps") or 0)
         self.n = int(r["data"]["n_residues"])
+        self.numbering = r.numbering()
         ports = r.ports() or {"units": [], "residues": []}
         self.cores = [set(map(int, u["core"])) for u in ports["units"]]
         self.cls = {int(x["residue"]): x["cls"] for x in ports["residues"]}
@@ -90,7 +91,8 @@ class LagTracker:
         """Per residue: class at every lag, core count, mate stability."""
         rows = []
         for i in range(self.n):
-            row = {"residue": i}
+            num = self.runs[0].numbering
+            row = {"residue": i, "resid": num.resid(i), "chain": num.chain(i)}
             for r in self.runs:
                 row[f"class_{_label(r.lag_ps)}"] = r.cls.get(i, "")
             row["lags_core"] = sum(
@@ -115,10 +117,15 @@ class LagTracker:
             for i, a in sorted(r.affinity.items()):
                 rows.append({
                     "residue": i,
+                    "resid": r.numbering.resid(i),
+                    "chain": r.numbering.chain(i),
                     "lag": _label(r.lag_ps),
                     "lag_ps": r.lag_ps,
                     "class": r.cls.get(i, ""),
-                    **{k: v for k, v in a.items() if k != "residue"},
+                    **{
+                        k: v for k, v in a.items()
+                        if k not in ("residue", "resid", "chain")
+                    },
                 })
         return rows
 

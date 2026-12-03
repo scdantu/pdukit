@@ -67,7 +67,7 @@ class DiscoverUnitsStage:
             scorer,
             state.search_adj,
             starts,
-            max_size=min(args.max_size, args.max_unit, state.n_res - 1),
+            max_size=self._max_size(state),
             min_size=args.min_size,
             min_gain=args.incoming_min_gain,
             start_min_gain=args.start_min_gain,
@@ -116,7 +116,11 @@ class DiscoverUnitsStage:
         args = state.args
         start = time.perf_counter()
         set_phase("MRG")
-        merge = merge_overlapping(growth["units"], args.merge_overlap, scorer)
+        measure = getattr(args, "merge_overlap_measure", None) or "overlap"
+        merge = merge_overlapping(
+            growth["units"], args.merge_overlap, scorer, measure=measure,
+            n_res=state.n_res,
+        )
         state.results["incoming_merge"] = merge
         state.writer.write_merge(merge)
         parents = [f["residues"] for f in merge["families"]]
@@ -129,7 +133,8 @@ class DiscoverUnitsStage:
         for f in merge["families"]:
             log(
                 f"family {f['family']}  members {f['members']}  sizes "
-                f"{f['member_sizes']}  union {f['union_size']}  core "
+                f"{f['member_sizes']}  union {f['union_size']} "
+                f"({100 * (f['union_fraction'] or 0):.0f}% of protein)  core "
                 f"{len(f['core'])}  majority {len(f['majority'])}  -> "
                 f"parent {f['size']} ({f['decision']})"
             )
@@ -139,13 +144,22 @@ class DiscoverUnitsStage:
                 f"{fmt(f['union_nu_in'])}"
             )
         log(
-            f"merge overlap>={args.merge_overlap}: "
+            f"merge {measure} >= {args.merge_overlap}: "
             f"{merge['n_candidates']} supports -> {merge['n_families']} "
             f"families; parents "
             + ", ".join(
                 f"{f['size']} ({f['decision']})" for f in merge["families"]
             )
         )
+        big = merge.get("largest_family")
+        if big:
+            log(
+                f"largest family {big['family']}: {big['n_members']} of "
+                f"{merge['n_candidates']} candidates, union "
+                f"{big['union_size']} residues "
+                f"({100 * (big['union_fraction'] or 0):.0f}% of the protein), "
+                f"common core {big['core_size']}"
+            )
         set_phase("SPL")
         boot, bootstrap_info = [], {}
         if args.split_test in {"both", "bootstrap"} and growth["units"]:
@@ -289,6 +303,27 @@ class DiscoverUnitsStage:
             f"({state.timings['residue_affinity_seconds']:.0f}s)"
         )
         state.save()
+
+    def _max_size(self, state):
+        """Largest candidate one start may grow to.
+
+        ``max-size`` and ``max-unit`` are counts of residues, so the same
+        value means something different on a 60-residue domain and a
+        500-residue one.  ``max-size-fraction`` caps them at a share of
+        the protein instead, the way ``seed-fraction`` caps the starts.
+        """
+        args = state.args
+        n = min(int(args.max_size), int(args.max_unit), state.n_res - 1)
+        frac = float(getattr(args, "max_size_fraction", 0.0) or 0.0)
+        if frac > 0:
+            capped = max(2, int(np.ceil(frac * state.n_res)))
+            if capped < n:
+                log(
+                    f"largest candidate {capped} residues "
+                    f"({frac:g} x {state.n_res}), below max-size {n}"
+                )
+            n = min(n, capped)
+        return n
 
     def _n_seeds(self, state):
         """Return dec-seeds, capped at seed-fraction x residues."""

@@ -11,6 +11,7 @@ stage finishes:
     calibration.json        thresholds and the size-matched baseline
     bootstrap_rho.npz       bootstrap draws of the pair coupling
     incoming_*.csv / .json  growth, merge, split and port tables
+    residues.csv            residue index -> topology resid, chain, name
     residue_affinity*.csv   every residue's affinity to every unit
     membership_ensemble.*   co-membership over repeated searches
     global_mode_*.csv / ... mode recovery tables and report
@@ -33,9 +34,24 @@ from pdukit.io.results.jsonable import jsonable as _jsonable
 class ResultsWriter:
     """Writes the files of one run into the directory ``out``."""
 
-    def __init__(self, out):
-        """Remember the output directory (it must exist)."""
+    def __init__(self, out, numbering=None):
+        """Remember the output directory (it must exist).
+
+        ``numbering`` (a `Numbering`, set once the data are loaded) adds
+        topology ``resid``/``chain`` columns beside the 0-based residue
+        index in every table; without it they read index + 1.
+        """
         self.out = Path(out)
+        self.numbering = numbering
+
+    def write_residues(self, records):
+        """Write ``residues.csv``: index, resid, chain, resname per residue."""
+        from pdukit.io.tables import CsvWriter
+
+        CsvWriter(self.out / "residues.csv").write(
+            records, note="residue = 0-based index used inside pdukit; "
+            "resid and chain as in the topology",
+        )
 
     def save(self, results):
         """Rewrite ``results.json`` with everything recorded so far."""
@@ -61,19 +77,23 @@ class ResultsWriter:
 
     def write_incoming_tables(self, result):
         """Growth, candidate and proposal tables of the incoming growth."""
-        stage_files.write_incoming_tables(self.out, result)
+        stage_files.write_incoming_tables(
+            self.out, result, numbering=self.numbering
+        )
 
     def write_merge(self, merge):
         """Merge record and its tables."""
-        stage_files.write_merge(self.out, merge)
+        stage_files.write_merge(self.out, merge, numbering=self.numbering)
 
     def write_split(self, result):
         """Split record and its tables."""
-        stage_files.write_split(self.out, result)
+        stage_files.write_split(
+            self.out, result, numbering=self.numbering
+        )
 
     def write_classes(self, classes):
         """Core, port and bridge classes of the residues."""
-        stage_files.write_classes(self.out, classes)
+        stage_files.write_classes(self.out, classes, numbering=self.numbering)
 
     def write_affinity(self, rows, summary):
         """Every residue's affinity to every unit, and a per-residue summary.
@@ -82,7 +102,11 @@ class ResultsWriter:
         ``residue_affinity_summary.csv`` (one row per residue).
         """
         from pdukit.io.tables import CsvWriter
+        from pdukit.model.numbering import Numbering
 
+        num = self.numbering or Numbering.fallback()
+        rows = [num.annotate(r) for r in rows]
+        summary = [num.annotate(r) for r in summary]
         CsvWriter(self.out / "residue_affinity.csv").write(
             rows, note="change when the residue is in rather than out of the"
             " unit core; delta_nu_in < 0 and delta_cohesion > 0 = belongs",

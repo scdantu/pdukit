@@ -1,4 +1,4 @@
-# pdu — COG (v1.0.5a5)
+# pdu — COG (v1.0.5a6)
 
 > **Alpha release.** The method and the code are under active development; interfaces, output
 > formats and defaults may change before v1.0. Internally this is algorithm lineage "COG 2.1".
@@ -8,7 +8,7 @@ residues whose motions are coupled to each other more strongly than to the rest 
 protein, at a chosen lag time and for chosen per-residue features. It uses dynamics only;
 spatial contacts are not used in the search or in the baselines.
 
-This repository is the alpha pre-release (`v1.0.5a5`) of the COG pipeline (`pdukit` Python package).
+This repository is the alpha pre-release (`v1.0.5a6`) of the COG pipeline (`pdukit` Python package).
 It is the code behind the T4 lysozyme and synaptotagmin-1 C2A analyses.
 
 Every unit is scored two ways:
@@ -103,7 +103,7 @@ The command is `pdu <module>`: `run`, `bench` (planted system with a known answe
 (print the resolved settings, run nothing), `export`, `plot`, `summarise`, `compare` and `score-bench` (synthetic suite tables).
 `pdu run -h` lists every option. File options are short, as in GROMACS: `-f` trajectories,
 `-s` topology, `-p` parameter file, `-o` output directory. Lags and windows are in **frames**.
-Residue indices in all outputs are **0-based**. Each stage rewrites `results.json`, so an
+Residue indices (`residue`) in all outputs are **0-based**; every table also carries `resid` and `chain` (or `<column>_resid` for residue lists) read from your topology, and `residues.csv` maps one to the other. Each stage rewrites `results.json`, so an
 interrupted run keeps what it finished.
 
 ### Parameter files (`.ppf`)

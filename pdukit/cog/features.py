@@ -196,6 +196,57 @@ class FeatureSource:
             )
             self.cache_dir.mkdir(parents=True, exist_ok=True)
 
+    def residues(self):
+        """Topology residue numbers of the selected atoms, or None.
+
+        ``[{"resid", "chain", "resname"}]`` in index order; None when there
+        is no topology or it cannot be read (the run then numbers
+        residues index + 1).
+        """
+        if not getattr(self.a, "xtc_topology", None):
+            return None
+        try:
+            from pdukit.io.trajectory.mdanalysis import read_residues
+
+            return read_residues(self.a.xtc_topology)
+        except Exception as exc:  # noqa: BLE001
+            log(f"!! residue numbers not read from the topology ({exc}); "
+                "using index + 1")
+            return None
+
+    def _cache_name(self, key, window):
+        """Readable cache file name; the hash keeps it unique.
+
+        ``feats_<topology>_lag<L>_K<K>[_hp<W>]_<hash>.npz``, e.g.
+        ``feats_ATM-110_129-GA_lag5_K10_hp250_3f9c...npz`` (K is ``auto``
+        when chosen from the spectrum, ``s<N>`` marks a stride).
+        """
+        import re
+
+        a = self.a
+        top = Path(str(getattr(a, "xtc_topology", "") or "md")).stem
+        top = re.sub(r"[^A-Za-z0-9._-]+", "-", top)[:40] or "md"
+        k = int(a.rse_components) if int(a.rse_components) >= 1 else "auto"
+        parts = [f"feats_{top}", f"lag{a.lag}", f"K{k}"]
+        if int(getattr(a, "stride", 1) or 1) > 1:
+            parts.append(f"s{int(a.stride)}")
+        if window:
+            parts.append(f"hp{int(window)}")
+        return "_".join(parts + [key]) + ".npz"
+
+    def _cache_path(self, key, window):
+        """Cache file for this key (None without a cache).
+
+        Files written by 1.0.5a5 and earlier are named ``feats_<key>.npz``;
+        they are still found and used.
+        """
+        if not self.cache_dir:
+            return None
+        old = self.cache_dir / f"feats_{key}.npz"
+        if old.exists():
+            return old
+        return self.cache_dir / self._cache_name(key, window)
+
     def _key(self, window):
         a = self.a
         d = {
@@ -276,9 +327,7 @@ class FeatureSource:
 
         a = self.a
         key, desc = self._key(window)
-        path = (
-            (self.cache_dir / f"feats_{key}.npz") if self.cache_dir else None
-        )
+        path = self._cache_path(key, window)
         if path is not None and path.exists():
             t = time.perf_counter()
             z = np.load(path, allow_pickle=False)

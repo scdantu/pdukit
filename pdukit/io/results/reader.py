@@ -8,6 +8,26 @@ from pathlib import Path
 from pdukit.io.results import SCHEMA_VERSION
 
 
+def load_numbering(rundir, n_res=None):
+    """Topology numbering of a run from its small ``residues.csv``.
+
+    Falls back to index + 1 when the file is missing (runs made before
+    1.0.5a6, planted systems).  Cheap: does not read ``results.json``.
+    """
+    import csv
+
+    from pdukit.model.numbering import Numbering
+
+    path = Path(rundir) / "residues.csv"
+    if not path.is_file():
+        return Numbering.fallback()
+    with path.open() as fh:
+        rows = list(
+            csv.DictReader(line for line in fh if not line.startswith("#"))
+        )
+    return Numbering.from_any(rows, n_res)
+
+
 class ResultsReader(dict):
     """The contents of a run's ``results.json``, with where it came from.
 
@@ -37,6 +57,22 @@ class ResultsReader(dict):
         results.path = path
         results.rundir = path.parent
         return results
+
+    def numbering(self):
+        """Topology residue numbers of the run (`Numbering`).
+
+        From the ``residues`` block of results.json, else ``residues.csv``
+        beside it, else index + 1 (older runs, planted systems).
+        """
+        from pdukit.model.numbering import Numbering
+
+        n = (self.get("data") or {}).get("n_residues")
+        recs = self.get("residues")
+        if recs:
+            return Numbering.from_any(recs, n)
+        return load_numbering(self.rundir, n) if hasattr(
+            self, "rundir"
+        ) else Numbering.fallback()
 
     @property
     def schema_version(self):

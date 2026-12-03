@@ -154,7 +154,17 @@ def _null_graph(rho, rng):
     return result
 
 
-def merge_overlapping(candidates, min_overlap=0.5, scorer=None, tol=1e-9):
+MERGE_MEASURES = ("overlap", "jaccard")
+
+
+def merge_overlapping(
+    candidates,
+    min_overlap=0.5,
+    scorer=None,
+    tol=1e-9,
+    measure="overlap",
+    n_res=None,
+):
     """Group overlapping incoming-grown supports into families; pick each
     family's parent by the incoming criterion.
 
@@ -163,10 +173,25 @@ def merge_overlapping(candidates, min_overlap=0.5, scorer=None, tol=1e-9):
     Families (no single-linkage chaining).  Supports are visited best first
     (lowest nu_in; ties by index).  A support joins the family whose MAJORITY
     CORE (residues in at least half of its members so far) it overlaps most,
-    if that overlap is at least `min_overlap` of the smaller of the two
-    (overlap coefficient); otherwise it starts a new family.  Joining is
-    judged against the family's consensus, not against any one member, so a
-    chain of loosely related versions cannot pull unrelated regions together.
+    if that overlap reaches `min_overlap`; otherwise it starts a new
+    family.  Joining is judged against the family's consensus, not against
+    any one member.
+
+    `measure` sets what "overlap" means:
+
+    * ``overlap`` (default, the behaviour before 1.0.5a6): the overlap
+      coefficient, shared / size of the SMALLER set.  It is size-blind: a
+      10-residue candidate lying wholly inside a 100-residue core scores 1.0,
+      so small candidates join big families and one family can grow over
+      most of the protein (seen on T4L at 500 ps: 18 of 26 candidates in one
+      family spanning 133 of 164 residues).
+    * ``jaccard``: shared / size of the UNION.  The same 10-in-100 case
+      scores 0.1, so a candidate joins only a family of about its own size.
+
+    Family sizes are recorded for diagnosis: ``n_members``, ``union_size``,
+    ``union_fraction`` (of ``n_res`` residues, when given) and
+    ``core_size`` (residues in every member); ``largest_family`` sums up
+    the family with the largest union.
 
     Parent (nu_in decides).  The union of a family's members is scored with
     `scorer`.  The union is the parent only if its nu_in is not higher than
@@ -178,6 +203,10 @@ def merge_overlapping(candidates, min_overlap=0.5, scorer=None, tol=1e-9):
     """
     if not 0 < min_overlap <= 1:
         raise ValueError("merge overlap must be in (0, 1]")
+    if measure not in MERGE_MEASURES:
+        raise ValueError(
+            f"merge overlap measure must be one of {MERGE_MEASURES}"
+        )
     sets, nus = [], []
     for c in candidates:
         sets.append(
@@ -209,8 +238,11 @@ def merge_overlapping(candidates, min_overlap=0.5, scorer=None, tol=1e-9):
         best, best_ov = None, 0.0
         for g, members in enumerate(groups):
             core = majority(members)
-            small = min(len(sets[i]), len(core))
-            ov = len(sets[i] & core) / small if small else 0.0
+            if measure == "jaccard":
+                denom = len(sets[i] | core)
+            else:
+                denom = min(len(sets[i]), len(core))
+            ov = len(sets[i] & core) / denom if denom else 0.0
             if ov > best_ov:
                 best, best_ov = g, ov
         if best is not None and best_ov >= min_overlap:
@@ -260,7 +292,13 @@ def merge_overlapping(candidates, min_overlap=0.5, scorer=None, tol=1e-9):
                 best_member=best_member,
                 best_member_nu_in=best_nu,
                 union=union,
+                n_members=len(members),
                 union_size=len(union),
+                union_fraction=(
+                    round(len(union) / n_res, 4) if n_res else None
+                ),
+                core_size=sum(1 for r in union if freq[r] == 1.0),
+                majority_size=sum(1 for r in union if freq[r] >= 0.5),
                 union_nu_in=union_nu[g],
                 core=[r for r in union if freq[r] == 1.0],
                 majority=sorted(r for r in union if freq[r] >= 0.5),
@@ -270,10 +308,30 @@ def merge_overlapping(candidates, min_overlap=0.5, scorer=None, tol=1e-9):
     return dict(
         rule=(
             "best-first; join the family whose majority core overlaps "
-            ">= min_overlap of the smaller set; parent = union only if "
-            "nu_in(union) <= nu_in(best member), else best member"
+            + (
+                ">= min_overlap of the union (Jaccard)"
+                if measure == "jaccard"
+                else ">= min_overlap of the smaller set"
+            )
+            + "; parent = union only if nu_in(union) <= nu_in(best member), "
+            "else best member"
         ),
         min_overlap=float(min_overlap),
+        measure=measure,
+        n_res=n_res,
+        largest_family=(
+            {
+                k: big[k]
+                for k in (
+                    "family", "n_members", "union_size", "union_fraction",
+                    "core_size",
+                )
+            }
+            if (big := max(
+                families, key=lambda f: f["union_size"], default=None
+            ))
+            else None
+        ),
         n_candidates=n,
         n_families=len(families),
         joins=joins,

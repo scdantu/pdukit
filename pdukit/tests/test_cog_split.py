@@ -249,3 +249,42 @@ def test_union_kept_only_if_incoming_not_worse_than_best_member():
     assert single["decision"] == "single" and single["residues"] == list(
         range(6)
     )
+
+
+def test_merge_overlap_measure_jaccard_is_size_aware():
+    """A small candidate inside a big core joins it under 'overlap' only."""
+    from pdukit.cog.units.split import merge_overlapping
+
+    big = {"residues": list(range(100)), "nu_in": 1.0}
+    small = {"residues": list(range(10)), "nu_in": 2.0}
+    ov = merge_overlapping([big, small], 0.5, measure="overlap")
+    jc = merge_overlapping([big, small], 0.5, measure="jaccard")
+    assert ov["n_families"] == 1 and ov["measure"] == "overlap"
+    assert jc["n_families"] == 2 and jc["measure"] == "jaccard"
+    # the default is unchanged
+    assert merge_overlapping([big, small], 0.5)["n_families"] == 1
+    import pytest
+
+    with pytest.raises(ValueError):
+        merge_overlapping([big, small], 0.5, measure="dice")
+
+
+def test_merge_records_family_sizes(tmp_path):
+    """Members, union share of the protein and common core per family."""
+    from pdukit.cog.units.split import merge_overlapping
+    from pdukit.io.results import stage_files
+
+    cands = [
+        {"residues": list(range(0, 20)), "nu_in": 1.0},
+        {"residues": list(range(5, 25)), "nu_in": 1.5},
+        {"residues": list(range(60, 70)), "nu_in": 2.0},
+    ]
+    m = merge_overlapping(cands, 0.5, n_res=100)
+    fam = m["families"][0]
+    assert fam["n_members"] == 2 and fam["union_size"] == 25
+    assert fam["union_fraction"] == 0.25 and fam["core_size"] == 15
+    assert m["largest_family"]["union_size"] == 25
+    stage_files.write_merge(tmp_path, m)
+    text = (tmp_path / "incoming_merge_families.csv").read_text()
+    assert text.splitlines()[0].startswith("family,n_members,union_size")
+    assert "0.25" in text

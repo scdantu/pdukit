@@ -10,6 +10,8 @@ import math
 
 import numpy as np
 
+from pdukit.model.numbering import current as numbering
+
 
 def _measurement(result):
     """Keep the two directions separate and omit the legacy cost/J."""
@@ -101,7 +103,7 @@ def grow_incoming(
         current = scores([support])[0]
         debug(
             f"seed {run_id + 1}/{len(starts)} res "
-            f"{' '.join(map(str, support))}  nu_in {current['nu_in']:.3f}  "
+            f"{numbering().text(support)}  nu_in {current['nu_in']:.3f}  "
             f"nu_out {current['nu_out']:.3f}"
         )
         history = [
@@ -146,7 +148,8 @@ def grow_incoming(
                 reason = "no_incoming_improvement"
                 debug(
                     f"stop at size {len(support)}: best +res "
-                    f"{int(frontier[best])} changes nu_in by {-gain:+.3f} "
+                    f"{numbering().get(frontier[best]).label()} "
+                    f"changes nu_in by {-gain:+.3f} "
                     f"({len(frontier)} frontier)"
                 )
                 break
@@ -154,7 +157,8 @@ def grow_incoming(
             support = sorted(support + [residue])
             current = values[best]
             debug(
-                f"size {len(support):3d} +res {residue:4d}  nu_in "
+                f"size {len(support):3d} +res "
+                f"{numbering().get(residue).label():>6}  nu_in "
                 f"{current['nu_in']:.3f} (gain {gain:.3f})  nu_out "
                 f"{current['nu_out']:.3f}  frontier {len(frontier)}"
             )

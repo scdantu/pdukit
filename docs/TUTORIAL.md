@@ -4,7 +4,7 @@ This walks you from a clean machine to figures for a protein. About 30 minutes, 
 
 **The idea in one sentence.** `pdu` reads MD trajectories, finds groups of residues that move together and pass information on with a delay (the units), and tells you how sure it is about each one.
 
-**Conventions.** Residue numbers in outputs are 0-based. Lags and windows are in frames. Every setting can be given on the command line or in a `.ppf` file; the command line wins.
+**Conventions.** Residue indices (`residue`) in outputs are 0-based; the topology's own numbers are beside them as `resid` and `chain` (`residues.csv` maps one to the other). Lags and windows are in frames. Every setting can be given on the command line or in a `.ppf` file; the command line wins.
 
 ## 0. How COG works, in brief
 

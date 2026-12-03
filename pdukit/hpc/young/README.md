@@ -1,0 +1,47 @@
+# UCL MMM Hub Young-ng
+
+GPU runs go on **Young-ng** (`young-ng.rc.ucl.ac.uk`, Slurm, RHEL 9): six
+nodes with 8 x A100 40 GB, free access, at most 48 h per GPU job, nodes
+shared between jobs.  The original Young (`young.rc.ucl.ac.uk`, Grid Engine)
+shows no GPU nodes.  Both see the same Scratch.
+
+## Environment (once, on a Young-ng login node)
+
+    module purge
+    module load ucl-stack/2025-12
+    module load python/3.11.9/gcc-12.3.0-avx2-ym6ns5x
+    python -m venv ~/Scratch/applications/venv/pypdu-ng
+    source ~/Scratch/applications/venv/pypdu-ng/bin/activate
+    python -m pip install --upgrade pip
+    python -m pip install "pdukit[xtc,gpu]"
+    python -m pip install "torch==2.5.1+cu121" \
+        --index-url https://download.pytorch.org/whl/cu121 \
+        --extra-index-url https://pypi.org/simple
+
+Put the three `module` lines and the `source` line in `~/pypdu-ng-env.sh`;
+the submit script sources it (`PDU_ENV=` to use another file).  No CUDA
+module is needed: the torch wheel carries its own CUDA libraries.
+
+Update to a new release: `python -m pip install --upgrade "pdukit[xtc,gpu]==<version>"`
+inside the activated venv, then `pdu --help` shows the version.
+
+## T4L runs
+
+    bash submit_t4l_young.sh                 # GA and L99A, 500 ps, K 10, replicas 1-10
+    DRY=1 bash submit_t4l_young.sh           # show the sbatch command only
+
+See the header of `submit_t4l_young.sh` for the other settings (variants,
+replicas, preset, K, repeats, extra `key=value` settings, folder tag).
+Each run goes to `<variant>-R<n>-<LEN>-K<K>-Tau<tau>[-<TAG>]/`; a finished
+run is skipped unless `FORCE=1`.
+
+## Things that bit us
+
+1. Fixed K needs `rse-mode=fixed` as well as `rse-components=K` (the script
+   does both); the final presets use `rse-mode = auto`.
+2. The final T4L presets read every 5th frame (`stride = 5`, 100 ps frames);
+   lag and window are in those strided frames.
+3. Slurm `--mem` is the total for the job (Grid Engine's `-l mem` was per core).
+4. `CUDA error: an illegal memory access` in `cholesky` was seen once on
+   L99A and did not come back on a rerun on another node; resubmit with
+   `--exclude=<node>` first.

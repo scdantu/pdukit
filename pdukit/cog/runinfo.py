@@ -148,8 +148,25 @@ def _parse_sizes(text):
     return sorted(set(out))
 
 
+def package_version():
+    """Return the installed pdukit version ('unknown' in a bare checkout)."""
+    try:
+        from pdukit._version import version
+
+        return str(version)
+    except ImportError:
+        pass
+    try:
+        from importlib.metadata import version
+
+        return version("pdukit")
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 def _environment(repo_root):
     env = {
+        "pdukit": package_version(),
         "host": socket.gethostname(),
         "python": platform.python_version(),
         "slurm_job_id": os.environ.get("SLURM_JOB_ID"),

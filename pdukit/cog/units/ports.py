@@ -28,6 +28,7 @@ from __future__ import annotations
 import numpy as np
 
 from pdukit.cog.units.grow import _measurement
+from pdukit.model.numbering import current as numbering
 from pdukit.numerics.cohesion import cohesion
 
 
@@ -225,7 +226,7 @@ def classify_residues(
             f"({u['cohesion_change']:+.3f}, sd {u['cohesion_change_sd']:.3f})"
         )
     bridges = [row["residue"] for row in rows if row["cls"] == "bridge"]
-    log(f"bridges {bridges}")
+    log(f"bridges (resid) {numbering().text(bridges) or 'none'}")
     return dict(
         rule="port: prefers unit both ways; guarded rounds: step and "
         f"core-guard cohesion drops each within {z} bootstrap sd; "

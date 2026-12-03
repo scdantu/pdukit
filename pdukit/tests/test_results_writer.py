@@ -49,7 +49,7 @@ def test_ppf_calibration_and_bootstrap_files(tmp_path):
 def test_stage_methods_call_the_stage_writer(tmp_path, monkeypatch, method):
     calls = []
     monkeypatch.setattr(
-        stage_files, method, lambda out, rec: calls.append((out, rec))
+        stage_files, method, lambda out, rec, **kw: calls.append((out, rec))
     )
     getattr(ResultsWriter(tmp_path), method)("record")
     assert calls == [(tmp_path, "record")]
