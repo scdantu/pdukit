@@ -2,14 +2,73 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import time
 
 import numpy as np
 
 from pdukit.cog.scoring.factory import cond_kwargs
-from pdukit.cog.scoring.scorer import FluxScorer
+from pdukit.cog.scoring.scorer import VERSION, FluxScorer
+from pdukit.io.results.jsonable import jsonable
 from pdukit.runlog import log, set_phase
+
+CHECKPOINT = "growth_checkpoint.json"
+
+
+def growth_key(state, starts, settings):
+    """Return what a growth result depends on, as a short hash.
+
+    The workspace (its fingerprint), the calibrated thresholds, the starts
+    and the growth settings.  Same key -> growth is deterministic, so a
+    saved result can stand in for running it again.
+    """
+    cal = state.cal or {}
+    desc = {
+        "version": VERSION,
+        "fingerprint": (cal.get("config") or {}).get("fingerprint"),
+        "theta_in": cal.get("theta_in"),
+        "theta_out": cal.get("theta_out"),
+        "n_res": int(state.n_res),
+        "starts": [sorted(int(r) for r in s) for s in starts],
+        **settings,
+    }
+    text = json.dumps(jsonable(desc), sort_keys=True, default=str)
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
+def load_checkpoint(out, key):
+    """Return ``(result, runs)`` saved for ``key`` in ``out``.
+
+    ``result`` is a finished growth (or None); ``runs`` the starts finished
+    before an interruption (empty when nothing matches ``key``).
+    """
+    path = out / CHECKPOINT
+    if not path.is_file():
+        return None, []
+    try:
+        with path.open() as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return None, []
+    if saved.get("key") != key:
+        return None, []
+    return saved.get("result"), saved.get("runs") or []
+
+
+def save_checkpoint(out, key, *, result=None, runs=None):
+    """Save finished starts or a finished growth atomically, under ``key``."""
+    path = out / CHECKPOINT
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    data = {"key": key}
+    if result is not None:
+        data["result"] = result
+    else:
+        data["runs"] = runs or []
+    with tmp.open("w") as fh:
+        json.dump(jsonable(data), fh)
+    os.replace(tmp, path)
 
 
 class DiscoverUnitsStage:
@@ -63,16 +122,45 @@ class DiscoverUnitsStage:
                 "starts": starts,
             }
         start = time.perf_counter()
-        result = grow_incoming(
-            scorer,
-            state.search_adj,
-            starts,
+        settings = dict(
             max_size=self._max_size(state),
             min_size=args.min_size,
             min_gain=args.incoming_min_gain,
             start_min_gain=args.start_min_gain,
-            on_log=log,
         )
+        key = growth_key(
+            state,
+            starts,
+            {
+                **settings,
+                "unit_dim": args.unit_dim,
+                "env_dim": args.env_dim,
+                "combine": args.combine,
+                **cond_kwargs(args),
+            },
+        )
+        result, done = load_checkpoint(state.out, key)
+        if result is not None:
+            log(
+                f"growth reused from {CHECKPOINT} (same workspace, "
+                f"thresholds, starts and settings; key {key})"
+            )
+        else:
+            if done:
+                log(f"resuming growth: {len(done)} finished starts in "
+                    f"{CHECKPOINT} (key {key})")
+            result = grow_incoming(
+                scorer,
+                state.search_adj,
+                starts,
+                **settings,
+                on_log=log,
+                done_runs=done,
+                on_run=lambda runs: save_checkpoint(
+                    state.out, key, runs=runs
+                ),
+            )
+            save_checkpoint(state.out, key, result=result)
         state.timings["incoming_growth_seconds"] = time.perf_counter() - start
         state.results["mode"] = "incoming-only growth"
         state.results["incoming_growth"] = result

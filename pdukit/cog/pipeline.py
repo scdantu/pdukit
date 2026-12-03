@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pdukit.cog.runinfo import limit_threads, package_version
+from pdukit.cog.runinfo import (
+    limit_threads,
+    package_version,
+    set_gpu_linalg,
+)
 from pdukit.cog.scoring.scorer import VERSION
 from pdukit.cog.stages.discover import DiscoverUnitsStage, ReportModesStage
 from pdukit.cog.stages.ensemble import MembershipEnsembleStage
@@ -83,6 +87,9 @@ class Pipeline:
                 f"{getattr(args, 'device', None) or 'cpu'}"
                 + (f"  log {logfile.name}" if logfile else "")
             )
+            lib = set_gpu_linalg(getattr(args, "gpu_linalg", "cusolver"))
+            if lib:
+                log(f"GPU linear algebra: {lib}")
             state.save()
             for stage in self.stages:
                 self._stage(stage.code, lambda: stage.run(state))

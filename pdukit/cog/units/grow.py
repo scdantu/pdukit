@@ -47,6 +47,8 @@ def grow_incoming(
     start_min_gain=0.0,
     numerical_tol=1e-12,
     on_log=None,
+    done_runs=None,
+    on_run=None,
 ):
     """Grow each supplied start by the best strictly improving addition.
 
@@ -57,6 +59,11 @@ def grow_incoming(
     exact ties. No forced bootstrap to min_size and no uphill/flat moves.
     Short stopped candidates remain in `runs`, but not in `units`.
     Identical final supports are deduplicated; overlaps are preserved.
+
+    Resuming: `done_runs` are runs saved from an earlier, interrupted
+    growth with the same scorer and starts (each start grows independently
+    of the others, so a finished run is reused as it is); `on_run(runs)` is
+    called after every finished start, so the caller can save them.
     """
     graph = np.asarray(adjacency, dtype=bool)
     if graph.ndim != 2 or graph.shape[0] != graph.shape[1]:
@@ -95,83 +102,96 @@ def grow_incoming(
     log(f"incoming growth: {len(starts)} starts, max size {max_size}")
     runs, units, seen = [], [], set()
     for run_id, initial in enumerate(starts):
-        support = sorted(set(int(r) for r in initial))
-        if not support or support[0] < 0 or support[-1] >= n:
-            raise ValueError("start must contain valid residue indices")
-        if len(support) > max_size:
-            raise ValueError("start exceeds max_size")
-        current = scores([support])[0]
-        debug(
-            f"seed {run_id + 1}/{len(starts)} res "
-            f"{numbering().text(support)}  nu_in {current['nu_in']:.3f}  "
-            f"nu_out {current['nu_out']:.3f}"
-        )
-        history = [
-            {
-                "step": 0,
-                "added_residue": None,
-                "residues": support.copy(),
-                **current,
+        done = done_runs or []
+        prior = done[run_id] if run_id < len(done) else None
+        if prior is not None and prior.get("initial") == sorted(
+            set(int(r) for r in initial)
+        ):
+            support = list(prior["final"])
+            reason = prior["stop_reason"]
+            history, proposals = prior["history"], prior["proposals"]
+            current = {
+                k: v
+                for k, v in history[-1].items()
+                if k not in ("step", "added_residue", "residues")
             }
-        ]
-        proposals = []
-        while len(support) < max_size:
-            frontier = sorted(
-                set(np.flatnonzero(graph[support].any(axis=0))) - set(support)
-            )
-            if not frontier:
-                reason = "no_frontier"
-                break
-            values = scores([support + [int(r)] for r in frontier])
-            best = min(
-                range(len(frontier)),
-                key=lambda i: (values[i]["nu_in"], int(frontier[i])),
-            )
-            gain = current["nu_in"] - values[best]["nu_in"]
-            needed = min_gain if len(history) > 1 else max(
-                min_gain, start_min_gain
-            )
-            accept = gain > max(needed, numerical_tol)
-            for i, (residue, value) in enumerate(zip(frontier, values)):
-                proposals.append(
-                    {
-                        "step": len(history),
-                        "parent_residues": support.copy(),
-                        "candidate_residue": int(residue),
-                        "parent_nu_in": current["nu_in"],
-                        "gain_in": current["nu_in"] - value["nu_in"],
-                        "accepted": bool(accept and i == best),
-                        **value,
-                    }
-                )
-            if not accept:
-                reason = "no_incoming_improvement"
-                debug(
-                    f"stop at size {len(support)}: best +res "
-                    f"{numbering().get(frontier[best]).label()} "
-                    f"changes nu_in by {-gain:+.3f} "
-                    f"({len(frontier)} frontier)"
-                )
-                break
-            residue = int(frontier[best])
-            support = sorted(support + [residue])
-            current = values[best]
+        else:
+            support = sorted(set(int(r) for r in initial))
+            if not support or support[0] < 0 or support[-1] >= n:
+                raise ValueError("start must contain valid residue indices")
+            if len(support) > max_size:
+                raise ValueError("start exceeds max_size")
+            current = scores([support])[0]
             debug(
-                f"size {len(support):3d} +res "
-                f"{numbering().get(residue).label():>6}  nu_in "
-                f"{current['nu_in']:.3f} (gain {gain:.3f})  nu_out "
-                f"{current['nu_out']:.3f}  frontier {len(frontier)}"
+                f"seed {run_id + 1}/{len(starts)} res "
+                f"{numbering().text(support)}  nu_in {current['nu_in']:.3f}  "
+                f"nu_out {current['nu_out']:.3f}"
             )
-            history.append(
+            history = [
                 {
-                    "step": len(history),
-                    "added_residue": residue,
+                    "step": 0,
+                    "added_residue": None,
                     "residues": support.copy(),
                     **current,
                 }
-            )
-        else:
-            reason = "max_size"
+            ]
+            proposals = []
+            while len(support) < max_size:
+                near = np.flatnonzero(graph[support].any(axis=0))
+                frontier = sorted(set(near) - set(support))
+                if not frontier:
+                    reason = "no_frontier"
+                    break
+                values = scores([support + [int(r)] for r in frontier])
+                best = min(
+                    range(len(frontier)),
+                    key=lambda i: (values[i]["nu_in"], int(frontier[i])),
+                )
+                gain = current["nu_in"] - values[best]["nu_in"]
+                needed = min_gain if len(history) > 1 else max(
+                    min_gain, start_min_gain
+                )
+                accept = gain > max(needed, numerical_tol)
+                for i, (residue, value) in enumerate(zip(frontier, values)):
+                    proposals.append(
+                        {
+                            "step": len(history),
+                            "parent_residues": support.copy(),
+                            "candidate_residue": int(residue),
+                            "parent_nu_in": current["nu_in"],
+                            "gain_in": current["nu_in"] - value["nu_in"],
+                            "accepted": bool(accept and i == best),
+                            **value,
+                        }
+                    )
+                if not accept:
+                    reason = "no_incoming_improvement"
+                    debug(
+                        f"stop at size {len(support)}: best +res "
+                        f"{numbering().get(frontier[best]).label()} "
+                        f"changes nu_in by {-gain:+.3f} "
+                        f"({len(frontier)} frontier)"
+                    )
+                    break
+                residue = int(frontier[best])
+                support = sorted(support + [residue])
+                current = values[best]
+                debug(
+                    f"size {len(support):3d} +res "
+                    f"{numbering().get(residue).label():>6}  nu_in "
+                    f"{current['nu_in']:.3f} (gain {gain:.3f})  nu_out "
+                    f"{current['nu_out']:.3f}  frontier {len(frontier)}"
+                )
+                history.append(
+                    {
+                        "step": len(history),
+                        "added_residue": residue,
+                        "residues": support.copy(),
+                        **current,
+                    }
+                )
+            else:
+                reason = "max_size"
         eligible = len(support) >= min_size
         key = tuple(support)
         note = ""
@@ -183,7 +203,7 @@ def grow_incoming(
         report(
             f"seed {run_id + 1}/{len(starts)}  size {len(support):3d}  "
             f"nu_in {current['nu_in']:.3f}  nu_out {current['nu_out']:.3f}  "
-            f"{reason}{note}  res {' '.join(map(str, support))}"
+            f"{reason}{note}  res {numbering().text(support)}"
         )
         if eligible and key not in seen:
             seen.add(key)
@@ -208,6 +228,11 @@ def grow_incoming(
                 "proposals": proposals,
             }
         )
+        if on_run is not None:
+            on_run(runs)
+    if done_runs:
+        log(f"growth resumed: {min(len(done_runs), len(starts))} of "
+            f"{len(starts)} starts taken from the checkpoint")
     log(
         f"growth done: {len(units)} candidates (>= {min_size} residues) from "
         f"{len(starts)} starts, {len(cache)} supports scored "

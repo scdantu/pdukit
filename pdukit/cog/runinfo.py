@@ -148,6 +148,25 @@ def _parse_sizes(text):
     return sorted(set(out))
 
 
+def set_gpu_linalg(name):
+    """Make torch use ``name`` for CUDA linear algebra; return what was set.
+
+    ``cusolver`` or ``magma``; ``default`` leaves torch's choice.  Returns
+    None when torch or CUDA is not there (nothing to set).
+    """
+    if not name or name == "default":
+        return None
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return None
+        torch.backends.cuda.preferred_linalg_library(name)
+        return name
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def package_version():
     """Return the installed pdukit version ('unknown' in a bare checkout)."""
     try:

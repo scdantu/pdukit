@@ -185,6 +185,7 @@ How coupling is measured: the lag, how many slow coordinates describe a unit and
 | `backend` | flux | flux, schur | estimator backend: flux (FluxWorkspace) or schur (Schur- complement form) |  |
 | `combine` | max | max, sum, in, out | how incoming and outgoing channels form the cost: max, sum, in (incoming only) or out (outgoing only) |  |
 | `device` | auto |  | where the estimator runs: auto (CUDA GPU when torch can use one, else CPU), cuda, cpu or mps | workstation: cpu |
+| `gpu-linalg` | cusolver | cusolver, magma, default | library torch uses for Cholesky and other linear algebra on a CUDA GPU: cusolver (default from 1.0.5a7; the batched MAGMA path crashed intermittently with 'CUDA error: an illegal memory access' on A100s), magma, or default (torch's own choice). Same maths, different library |  |
 | `no-memory-check` | off |  | skip the check, before each workspace is built, that it fits in the free RAM (and GPU memory); the check stops the run with advice instead of letting it be killed |  |
 | `cond-unit` | full | full, reduced | unit's present subtracted whole (COG 2.1) or as unit_dim slow modes (v1.0) |  |
 | `cond-env` | full |  | environment's present subtracted whole ('full'), as N slow modes (an integer), or as env_dim modes ('reduced', v1.0) |  |

@@ -105,6 +105,13 @@ combine = max
 ; CPU), cuda, cpu or mps
 device = auto
 
+; library torch uses for Cholesky and other linear algebra on a CUDA GPU:
+; cusolver (default from 1.0.5a7; the batched MAGMA path crashed
+; intermittently with 'CUDA error: an illegal memory access' on A100s),
+; magma, or default (torch's own choice). Same maths, different library
+; [cusolver, magma, default]
+gpu-linalg = cusolver
+
 ; skip the check, before each workspace is built, that it fits in the free
 ; RAM (and GPU memory); the check stops the run with advice instead of
 ; letting it be killed

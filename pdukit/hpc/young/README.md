@@ -42,6 +42,10 @@ run is skipped unless `FORCE=1`.
 2. The final T4L presets read every 5th frame (`stride = 5`, 100 ps frames);
    lag and window are in those strided frames.
 3. Slurm `--mem` is the total for the job (Grid Engine's `-l mem` was per core).
-4. `CUDA error: an illegal memory access` in `cholesky` was seen once on
-   L99A and did not come back on a rerun on another node; resubmit with
-   `--exclude=<node>` first.
+4. `CUDA error: an illegal memory access` in `cholesky` hit L99A and then
+   GA (1.0.5a6 and earlier, torch's batched MAGMA path).  From 1.0.5a7 the
+   GPU uses cuSOLVER (`gpu-linalg = cusolver`, same maths) and growth is
+   checkpointed after every start in `growth_checkpoint.json`: resubmit the
+   same run with `FORCE=1` and it continues where it stopped (finished
+   starts, or the whole growth, are reused when the workspace, thresholds,
+   starts and settings are the same).
