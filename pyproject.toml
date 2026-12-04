@@ -29,8 +29,9 @@ gpu = ["torch>=2.3"]                    # batched GPU scoring (flux/engine_torch
 xtc = ["MDAnalysis>=2.5"]               # read XTC/DCD trajectories (pdu run -f ... .xtc)
 mdcath = ["h5py>=3.9", "fsspec", "aiohttp"]   # mdCATH .h5 input
 plot = ["matplotlib>=3.7"]                 # pdu plot units / lag / network / compare / movie (movie also needs ffmpeg)
+view = ["streamlit>=1.37", "plotly>=5", "pandas>=1.5"]     # pdu view: interactive viewer (3Dmol.js from a CDN)
 notebook = ["pandas>=1.5", "py3Dmol>=2.0", "ipython", "matplotlib>=3.7"]   # Colab / Jupyter: result.table(), result.view()
-dev = ["pytest>=7", "ruff", "matplotlib>=3.7", "import-linter>=2.0", "pandas>=1.5", "MDAnalysis>=2.5", "nbmake", "py3Dmol>=2.0", "ipython"]
+dev = ["pytest>=7", "ruff", "matplotlib>=3.7", "import-linter>=2.0", "pandas>=1.5", "MDAnalysis>=2.5", "nbmake", "py3Dmol>=2.0", "ipython", "streamlit>=1.37", "plotly>=5"]
 
 [project.scripts]
 pdu = "pdukit.cli.main:main"

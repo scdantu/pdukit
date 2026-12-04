@@ -1,4 +1,4 @@
-# pdu — COG (v1.0.5a7)
+# pdu — COG (v1.0.5a8)
 
 > **Alpha release.** The method and the code are under active development; interfaces, output
 > formats and defaults may change before v1.0. Internally this is algorithm lineage "COG 2.1".
@@ -8,7 +8,7 @@ residues whose motions are coupled to each other more strongly than to the rest 
 protein, at a chosen lag time and for chosen per-residue features. It uses dynamics only;
 spatial contacts are not used in the search or in the baselines.
 
-This repository is the alpha pre-release (`v1.0.5a7`) of the COG pipeline (`pdukit` Python package).
+This repository is the alpha pre-release (`v1.0.5a8`) of the COG pipeline (`pdukit` Python package).
 It is the code behind the T4 lysozyme and synaptotagmin-1 C2A analyses.
 
 Every unit is scored two ways:
@@ -164,6 +164,17 @@ pdu track     RUN... -o tables/       # residues and units across lag times
 pdu refmodes  RUN -f *.xtc -s top.pdb -o tables/   # units vs fixed references
 pdu ensemble  RUN... -o tables/       # membership as a field (see below)
 ```
+
+### Looking at a run
+
+```bash
+pip install "pdukit[view]"
+pdu view RUN [RUN ...] --pdb protein.pdb    # opens in the browser
+```
+
+An interactive viewer of units, residue classes and scores on the
+structure, with editable colours and a PyMOL export that uses the same
+colours; see [docs/VIEWER.md](docs/VIEWER.md).
 
 ### Membership as a field
 

@@ -7,6 +7,7 @@
     pdu summarise RESULTS_ROOT
     pdu compare   RUN_DIR RUN_DIR ...
     pdu score-bench RUN_DIR ... -o TABLES    (synthetic suite tables)
+    pdu view      RUN_DIR ... --pdb protein.pdb   (interactive viewer)
 
 Settings live in a parameter file (``-p``, ``key = value``, see
 `pdukit.config`); ``--set KEY=VALUE`` overrides the file.
@@ -29,6 +30,7 @@ MODULES = {
     "track": "follow residues and units across lag times",
     "ensemble": "membership as a field: C_ij over lag, data and seed",
     "refmodes": "units vs fixed reference global modes (C-alpha, dihedral)",
+    "view": "interactive viewer of runs on the structure (pdukit[view])",
 }
 
 
@@ -108,6 +110,8 @@ def main(argv=None):
         from pdukit.analysis.ensemble import main as run_module
     elif module == "refmodes":
         from pdukit.cog.reference_modes import main as run_module
+    elif module == "view":
+        from pdukit.cli.view import main as run_module
     else:
         print(f"pdu: unknown module {module!r}\n\n{_usage()}", file=sys.stderr)
         return 2
