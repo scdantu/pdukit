@@ -78,7 +78,7 @@ class DiscoverUnitsStage:
 
     def run(self, state):
         """Advance ``state`` by this stage."""
-        from pdukit.cog.units.grow import grow_incoming
+        from pdukit.cog.units.grow import grow_incoming, size_baseline
         from pdukit.cog.units.seeds import _farthest_point_seeds, seed_groups
 
         args, probe = state.args, state.engine_probe
@@ -123,16 +123,30 @@ class DiscoverUnitsStage:
             }
         start = time.perf_counter()
         settings = dict(
-            max_size=self._max_size(state),
+            max_size=self._max_size(state, len(starts)),
             min_size=args.min_size,
             min_gain=args.incoming_min_gain,
             start_min_gain=args.start_min_gain,
         )
+        if getattr(args, "grow_size_adjust", False):
+            settings["baseline"] = size_baseline(state.cal)
+            log(
+                "growth on size-adjusted nu_in (random-set median from the "
+                "calibration: "
+                + ", ".join(
+                    f"{k} res {v:.2f}"
+                    for k, v in settings["baseline"].table.items()
+                )
+                + ")"
+            )
         key = growth_key(
             state,
             starts,
             {
-                **settings,
+                **{
+                    k: (v.table if k == "baseline" else v)
+                    for k, v in settings.items()
+                },
                 "unit_dim": args.unit_dim,
                 "env_dim": args.env_dim,
                 "combine": args.combine,
@@ -392,19 +406,22 @@ class DiscoverUnitsStage:
         )
         state.save()
 
-    def _max_size(self, state):
+    def _max_size(self, state, n_starts=0):
         """Largest candidate one start may grow to.
 
         ``max-size`` and ``max-unit`` are counts of residues, so the same
         value means something different on a 60-residue domain and a
         500-residue one.  ``max-size-fraction`` caps them at a share of
-        the protein instead, the way ``seed-fraction`` caps the starts.
+        the protein instead, the way ``seed-fraction`` caps the starts; the
+        cap is never below the number of growth starts.
         """
         args = state.args
         n = min(int(args.max_size), int(args.max_unit), state.n_res - 1)
         frac = float(getattr(args, "max_size_fraction", 0.0) or 0.0)
         if frac > 0:
-            capped = max(2, int(np.ceil(frac * state.n_res)))
+            capped = max(
+                2, int(np.ceil(frac * state.n_res)), int(n_starts)
+            )
             if capped < n:
                 log(
                     f"largest candidate {capped} residues "
@@ -414,11 +431,17 @@ class DiscoverUnitsStage:
         return n
 
     def _n_seeds(self, state):
-        """Return dec-seeds, capped at seed-fraction x residues."""
+        """Return dec-seeds, capped at seed-fraction x residues.
+
+        Raised to at least min-seed-fraction x residues when that is set.
+        """
         n = min(int(state.args.dec_seeds), state.n_res)
         frac = float(state.args.seed_fraction)
         if frac > 0:
             n = min(n, max(1, int(np.ceil(frac * state.n_res))))
+        floor = float(getattr(state.args, "min_seed_fraction", 0.0) or 0.0)
+        if floor > 0:
+            n = max(n, min(state.n_res, int(np.ceil(floor * state.n_res))))
         return n
 
     def _start_size(self, state):

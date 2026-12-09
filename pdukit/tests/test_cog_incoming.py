@@ -178,3 +178,38 @@ def test_start_min_gain_applies_to_the_first_addition_only():
     late = grow_incoming(scorer, adj, [[0, 1]], max_size=6, min_size=3,
                          start_min_gain=0.01)
     assert len(late["runs"][0]["history"]) == 5  # later steps not gated
+
+
+class SizeScorer:
+    """nu_in falls by 1 per residue for every set (pure size effect) and by
+    one more for each further member of the planted core {0, 1, 2}."""
+
+    def __call__(self, residues):
+        k = len(residues)
+        core = len(set(residues) & {0, 1, 2})
+        return row(10.0 - k - max(core - 1, 0), 0)
+
+    def score_batch(self, supports):
+        return [self(s) for s in supports]
+
+
+def test_size_adjusted_growth_stops_at_real_closure():
+    from pdukit.cog.units.grow import SizeBaseline, size_baseline
+
+    g = ~np.eye(8, dtype=bool)
+    s = SizeScorer()
+    # raw nu_in: every addition lowers it -> grows to the cap
+    raw = grow_incoming(s, g, [[0]], min_size=2, max_size=6)
+    assert len(raw["runs"][0]["final"]) == 6
+    assert raw["runs"][0]["stop_reason"] == "max_size"
+    # baseline = the same size effect -> only the planted extra drop counts
+    base = SizeBaseline({1: 9.0, 8: 2.0})
+    adj = grow_incoming(s, g, [[0]], min_size=2, max_size=6, baseline=base)
+    assert adj["runs"][0]["final"] == [0, 1, 2]
+    assert adj["runs"][0]["stop_reason"] == "no_incoming_improvement"
+    # calibration dict -> baseline
+    b = size_baseline({"baseline": {"2": {"median_nu_in": 7.0},
+                                    "12": {"median_nu_in": 6.0}}})
+    assert b(2) == 7.0 and abs(b(7) - 6.5) < 1e-12 and b(50) == 6.0
+    with pytest.raises(ValueError):
+        size_baseline({})

@@ -35,6 +35,16 @@ replicas, preset, K, repeats, extra `key=value` settings, folder tag).
 Each run goes to `<variant>-R<n>-<LEN>-K<K>-Tau<tau>[-<TAG>]/`; a finished
 run is skipped unless `FORCE=1`.
 
+## Syt C2A runs
+
+    bash submit_syt_young.sh                          # 92 replicas, 500 ps, K 10
+    REPEATS=10 TAG=ens10-a9 bash submit_syt_young.sh  # membership ensemble
+
+Needs `$MDDIR/syt-upload/0cal_dynNN.1/hsynapto-protein-stride10.xtc` and
+`$MDDIR/syt-upload/hsynapto-protein.pdb` (copy the `syt-upload` folder from
+Isambard or the Mac first); the script checks before submitting.  Output goes
+to `SYT-R<n>-K<K>-Tau<tau>[-<TAG>]/`.
+
 ## Things that bit us
 
 1. Fixed K needs `rse-mode=fixed` as well as `rse-components=K` (the script

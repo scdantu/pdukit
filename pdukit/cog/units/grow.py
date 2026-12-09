@@ -1,7 +1,12 @@
-"""Strict incoming-only candidate growth; no J subtraction or output penalty.
+"""Strict incoming-only candidate growth; no output penalty.
 
-Every accepted addition must decrease nu_in. Existing theta, features and
-soft-count definitions are supplied by FluxScorer without modification.
+Every accepted addition must decrease nu_in, or, with a size baseline,
+the size-adjusted J_in = nu_in - b(size), where b is the median nu_in of
+random compact sets of that size (``grow-size-adjust``).  Raw nu_in falls
+for any set that covers most of the protein (the environment left outside
+shrinks), so without the baseline a start can "close" only by swallowing
+the protein.  Theta, features and soft counts come from FluxScorer
+unchanged.
 """
 
 from __future__ import annotations
@@ -36,6 +41,41 @@ def _measurement(result):
     return row
 
 
+class SizeBaseline:
+    """Median nu_in of random compact sets by size.
+
+    Interpolated linearly between the calibrated sizes and held flat
+    outside them.
+    """
+
+    def __init__(self, table):
+        """Store the {size: median nu_in} table."""
+        items = sorted((int(k), float(v)) for k, v in table.items())
+        if not items:
+            raise ValueError("empty size baseline")
+        self.table = dict(items)
+        self._k = np.array([k for k, _ in items], dtype=float)
+        self._v = np.array([v for _, v in items], dtype=float)
+
+    def __call__(self, size):
+        """Baseline nu_in at ``size`` residues."""
+        return float(np.interp(float(size), self._k, self._v))
+
+
+def size_baseline(calibration):
+    """SizeBaseline from a calibration (``baseline[size].median_nu_in``)."""
+    if not calibration or "baseline" not in calibration:
+        raise ValueError(
+            "grow-size-adjust needs the null calibration's size baseline"
+        )
+    table = {}
+    for size, row in calibration["baseline"].items():
+        value = row.get("median_nu_in") if isinstance(row, dict) else None
+        if value is not None and math.isfinite(float(value)):
+            table[int(size)] = float(value)
+    return SizeBaseline(table)
+
+
 def grow_incoming(
     scorer,
     adjacency,
@@ -46,6 +86,7 @@ def grow_incoming(
     min_gain=0.0,
     start_min_gain=0.0,
     numerical_tol=1e-12,
+    baseline=None,
     on_log=None,
     done_runs=None,
     on_run=None,
@@ -58,6 +99,10 @@ def grow_incoming(
     All graph-frontier additions are evaluated, with residue index breaking
     exact ties. No forced bootstrap to min_size and no uphill/flat moves.
     Short stopped candidates remain in `runs`, but not in `units`.
+
+    `baseline(size)`: if given, the gain is measured on the size-adjusted
+    J_in = nu_in - baseline(size), i.e. the raw nu_in drop minus the drop a
+    random set shows for the same one-residue growth.
     Identical final supports are deduplicated; overlaps are preserved.
 
     Resuming: `done_runs` are runs saved from an earlier, interrupted
@@ -148,6 +193,9 @@ def grow_incoming(
                     key=lambda i: (values[i]["nu_in"], int(frontier[i])),
                 )
                 gain = current["nu_in"] - values[best]["nu_in"]
+                if baseline is not None:
+                    k = len(support)
+                    gain -= baseline(k) - baseline(k + 1)
                 needed = min_gain if len(history) > 1 else max(
                     min_gain, start_min_gain
                 )
@@ -169,7 +217,8 @@ def grow_incoming(
                     debug(
                         f"stop at size {len(support)}: best +res "
                         f"{numbering().get(frontier[best]).label()} "
-                        f"changes nu_in by {-gain:+.3f} "
+                        f"changes {'J_in' if baseline else 'nu_in'} "
+                        f"by {-gain:+.3f} "
                         f"({len(frontier)} frontier)"
                     )
                     break

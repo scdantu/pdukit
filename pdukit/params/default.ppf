@@ -402,10 +402,25 @@ seed-fraction = 0.0
 ; step compares sets with the same number of coordinates
 seed-group = 1
 
+; at least this fraction of the residues are growth starts (e.g. 0.10), so
+; most units are reached from more than one start and show up as overlapping
+; candidates; overrides seed-fraction when larger. 0 = off
+min-seed-fraction = 0.0
+
+; incoming growth on the size-adjusted cost J_in = nu_in - (median nu_in of
+; random compact sets of the same size, from the calibration): a residue is
+; added only if nu_in falls faster than it does for random sets. Stops
+; starts that close only by swallowing the protein. EXPERIMENTAL: failed the
+; synthetic check (9 Dec 2026: units 1/9 recovered vs 9/9 with raw nu_in),
+; because the compact-ball baseline is steep and non-monotone at small
+; sizes; use max-size-fraction instead. 0 = raw nu_in
+grow-size-adjust = 0
+
 ; cap the largest grown candidate at this fraction of the residues (e.g.
-; 0.25 = a quarter of the protein); 0 = no cap, max-size alone. Works like
-; seed-fraction, so one setting suits proteins of any length, which matters
-; across mdCATH where they run 50 to 500 residues.
+; 0.25 = a quarter of the protein), or at the number of growth starts if
+; that is larger; 0 = no cap, max-size alone. Works like seed-fraction, so
+; one setting suits proteins of any length, which matters across mdCATH
+; where they run 50 to 500 residues.
 max-size-fraction = 0.0
 
 ; (decomposition) largest candidate grown from one seed (residues)
