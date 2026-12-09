@@ -433,6 +433,8 @@ class FluxScorer:
                 device=engine_device,
                 env_basis=env_basis,
             )
+            if self.engine.dev == "cuda":
+                self.check_engine()
         elif env_basis != "exact" and self.engine is None:
             raise ValueError("env_basis='ritz' needs the batched engine")
         self.percentile = float(percentile)
@@ -529,6 +531,37 @@ class FluxScorer:
             if ex:
                 E = np.setdiff1d(E, self.ws._cols(ex)[1])
         return support, S, E
+
+    def check_engine(self, sizes=None, copies=4, tol=1e-6, seed=0):
+        """Score a few residue sets alone and inside a batch; raise if the
+        two disagree.  Guards against batched GPU linear algebra giving
+        wrong numbers (Dec 2026 solve_triangular bug); a few seconds.
+        """
+        N = int(self.ws.N)
+        if N < 6:
+            return 0.0
+        rng = np.random.default_rng(seed)
+        sizes = sizes or sorted({2, max(3, N // 8), max(4, N // 3)})
+        worst = 0.0
+        for k in sizes:
+            S = sorted(rng.choice(N, min(k, N - 2), replace=False).tolist())
+            one = self.parts_batch([S], False)[0]
+            many = self.parts_batch([S] * copies, False)[0]
+            for key in ("rho_in", "rho_out"):
+                d = float(
+                    np.max(
+                        np.abs(np.asarray(one[key]) - np.asarray(many[key]))
+                    )
+                )
+                worst = max(worst, d)
+        if worst > tol:
+            raise RuntimeError(
+                f"batched GPU scoring disagrees with single scoring "
+                f"(max |rho| difference {worst:.2e}); results would be "
+                "wrong.  Run with batched = 0 and report the torch/CUDA "
+                "versions."
+            )
+        return worst
 
     def parts_batch(self, supports, with_null, excludes=None):
         """`parts` for many supports; on the batched engine, supports whose

@@ -49,3 +49,23 @@ run is skipped unless `FORCE=1`.
    same run with `FORCE=1` and it continues where it stopped (finished
    starts, or the whole growth, are reused when the workspace, thresholds,
    starts and settings are the same).
+
+## Thakre's criteria (P1-P3) on a finished run
+
+`pdu admissible` needs the run's feature cache, which lives on Scratch, so
+run it here (no GPU needed; numpy only, about 3.5 GB of features in memory):
+
+    R=/home/mmm0724/Scratch/Projects/pdudynamics/results
+    for v in GA L99A; do
+      run=$R/$v-R10-50us-K10-Tau500ps
+      feats=$(ls $R/feature_cache/feats_ATM-110_129-${v}_lag5_K10_hp250_*.npz | head -1)
+      sbatch --job-name=adm_$v --nodes=1 --cpus-per-task=16 --mem=64G \
+        --time=6:00:00 --output=$R/logs/%x-%j.out \
+        --wrap="source ~/pypdu-ng-env.sh; pdu admissible $run --features $feats -o $run/admissibility"
+    done
+
+Add `--gres=gpu:1` if the queue only takes GPU jobs.  Writes
+`admissibility_units.csv`, `admissibility_summary.csv` and
+`admissibility_pair_scores.csv` into `<run>/admissibility/`.  Needs a pdukit
+with `pdu admissible` (the release after 1.0.5a8, or an editable install of
+a checkout at or after the commit that added it).

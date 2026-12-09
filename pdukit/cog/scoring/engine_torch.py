@@ -49,6 +49,31 @@ def _isqrt(C, ridge):
     return (V / torch.sqrt(w)[..., None, :]) @ V.transpose(-1, -2)
 
 
+def _solve_triangular(L, X, *, upper):
+    """Batched triangular solve, one batch item at a time on CUDA.
+
+    torch.linalg.solve_triangular on a batch (B > 1) returned wrong results
+    on CUDA inside this engine (torch 2.5.1 + cu121, A100, Dec 2026): rho_in
+    shrank with candidate size (true nu_in 7.84 read as 0.00 at 58
+    residues) while B = 1 and the CPU were exact.  Contiguous copies did not
+    help; a per-item loop does (exact to 1e-11, ~7% slower).  The bare op
+    was correct on random matrices, so the trigger is not isolated: keep
+    the loop on CUDA.  CPU batches are unaffected and stay batched.
+    """
+    import torch
+
+    if L.dim() < 3 or L.shape[0] == 1 or not L.is_cuda:
+        return torch.linalg.solve_triangular(L, X, upper=upper)
+    return torch.cat(
+        [
+            torch.linalg.solve_triangular(
+                L[b : b + 1], X[b : b + 1], upper=upper
+            )
+            for b in range(L.shape[0])
+        ]
+    )
+
+
 class TorchEngine:
     """GPU-resident covariances of one FluxWorkspace, and batched `parts`."""
 
@@ -150,12 +175,12 @@ class TorchEngine:
     def _slow(self, L, A, k):
         """Top-k generalized eigenvectors of A v = lam (C + rI) v."""
         th = self.th
-        Y = th.linalg.solve_triangular(L, A, upper=False)
-        M = th.linalg.solve_triangular(L, Y.transpose(-1, -2), upper=False)
+        Y = _solve_triangular(L, A, upper=False)
+        M = _solve_triangular(L, Y.transpose(-1, -2), upper=False)
         w, Z = th.linalg.eigh(0.5 * (M + M.transpose(-1, -2)))
         idx = th.argsort(w, dim=-1, descending=True)[:, :k]
         Z = th.gather(Z, 2, idx[:, None, :].expand(-1, Z.shape[1], -1))
-        return th.linalg.solve_triangular(L.transpose(-1, -2), Z, upper=True)
+        return _solve_triangular(L.transpose(-1, -2), Z, upper=True)
 
     def _solve(self, L, X):
         """(C + rI)^-1 X from the Cholesky factor."""

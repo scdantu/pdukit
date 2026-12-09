@@ -468,6 +468,85 @@ def test_batched_engine_matches_numpy():
             assert np.allclose(p[k], q[k], atol=1e-8), k
 
 
+def _engine_case():
+    b = planted_system(
+        n_units=3,
+        unit_size=8,
+        m=4,
+        couplings=[(0, 1, 1)],
+        n_frames=3000,
+        n_replicas=2,
+        seed=0,
+    )
+    ws = FluxWorkspace(
+        b["feats"],
+        lag=1,
+        segments=b["segments"],
+        n_null=8,
+        seed=1,
+        shift_mode="cross",
+    )
+    ws.null_device = "numpy"
+    return b, ws
+
+
+def _engine_vs_numpy(device):
+    _, ws = _engine_case()
+    ref = FluxScorer(ws, unit_dim=6, env_dim=12, batched=False)
+    eng = FluxScorer(
+        ws, unit_dim=6, env_dim=12, batched=True, engine_device=device
+    )
+    rng = np.random.default_rng(0)
+    for k in (3, 8, 16):
+        S = sorted(rng.choice(ws.N, k, replace=False).tolist())
+        mix = [S] + [
+            sorted(rng.choice(ws.N, k, replace=False).tolist())
+            for _ in range(7)
+        ]
+        p = ref.parts(S, False)
+        for batch in ([S] * 8, mix):
+            q = eng.parts_batch(batch, False)[0]
+            for key in ("rho_in", "rho_out"):
+                assert np.allclose(p[key], q[key], atol=1e-8), (k, key)
+
+
+def test_batched_engine_same_size_batch_matches_numpy():
+    """Supports of one size are scored together (B > 1); each must match
+    the numpy path (the Dec 2026 CUDA bug only showed for B > 1)."""
+    pytest.importorskip("torch")
+    _engine_vs_numpy("cpu")
+
+
+def test_batched_engine_on_gpu_matches_numpy():
+    """Same check on CUDA; skipped without a GPU.  Run on Young before
+    every release."""
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA GPU")
+    _engine_vs_numpy("cuda")
+
+
+def test_check_engine_flags_batch_disagreement():
+    pytest.importorskip("torch")
+    _, ws = _engine_case()
+    eng = FluxScorer(
+        ws, unit_dim=6, env_dim=12, batched=True, engine_device="cpu"
+    )
+    assert eng.check_engine() < 1e-8
+    real = eng.engine.parts
+
+    def broken(S_list, E_list, with_null):
+        out = real(S_list, E_list, with_null)
+        if len(S_list) > 1:
+            for r in out:
+                r["rho_in"] = np.asarray(r["rho_in"]) * 0.5
+        return out
+
+    eng.engine.parts = broken
+    with pytest.raises(RuntimeError, match="batched GPU scoring"):
+        eng.check_engine()
+
+
 def test_auto_window_is_smallest_near_lowest_threshold():
     from pdukit.cog.scoring.factory import choose_window
 

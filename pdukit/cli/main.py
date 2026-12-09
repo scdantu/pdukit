@@ -30,6 +30,7 @@ MODULES = {
     "track": "follow residues and units across lag times",
     "ensemble": "membership as a field: C_ij over lag, data and seed",
     "refmodes": "units vs fixed reference global modes (C-alpha, dihedral)",
+    "admissible": "units as a predictive decomposition: P1-P3",
     "view": "interactive viewer of runs on the structure (pdukit[view])",
 }
 
@@ -108,6 +109,8 @@ def main(argv=None):
         from pdukit.analysis.track import main as run_module
     elif module == "ensemble":
         from pdukit.analysis.ensemble import main as run_module
+    elif module == "admissible":
+        from pdukit.analysis.admissibility import main as run_module
     elif module == "refmodes":
         from pdukit.cog.reference_modes import main as run_module
     elif module == "view":
