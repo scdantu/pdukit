@@ -71,28 +71,22 @@ def combination_sets(n_units, policy="auto", limit=256, explicit=None):
     return out, dict(truncated=False, requested_upper_bound=requested)
 
 
-def channel_operator(operator, blocks, rank=None):
-    """Keep diagonal PDU blocks; truncate each target-vs-rest inflow block.
+def channel_operator(operator, blocks, coupled=True):
+    """Keep the diagonal PDU blocks; keep or drop every cross-PDU block.
 
-    rank=None is channels fully on; rank=0 is channels off. A rank-k
-    incoming block is fitted jointly against all other selected PDUs,
-    rather than truncating each pair separately.
+    coupled=True is channels on (the full fitted operator); False is
+    channels off.  A rank-k channel budget (cutting each unit's incoming
+    block of the fitted operator) was removed in 1.0.5a12: the cut gave
+    one-way models with complex modes, symmetrising it gave unstable
+    models, and it did not count channels.  It is kept on the branch
+    ``modes-rank-k``.
     """
-    if rank is None:
+    if coupled:
         return operator.copy()
     result = np.zeros_like(operator)
-    all_indices = np.arange(len(operator))
     for block in blocks:
         block = np.asarray(block, dtype=int)
         result[np.ix_(block, block)] = operator[np.ix_(block, block)]
-        others = np.setdiff1d(all_indices, block)
-        if rank > 0 and len(block) and len(others):
-            cross = operator[np.ix_(others, block)]
-            left, values, right = np.linalg.svd(cross, full_matrices=False)
-            k = min(int(rank), len(values))
-            result[np.ix_(others, block)] = (left[:, :k] * values[:k]) @ right[
-                :k
-            ]
     return result
 
 
@@ -109,7 +103,6 @@ def recover_global_modes(
     *,
     n_modes=10,
     local_dim=8,
-    ranks=(1, 2, 4),
     policy="auto",
     max_combinations=256,
     subsets=None,
@@ -124,9 +117,6 @@ def recover_global_modes(
     """
     if n_modes < 1 or local_dim < 1:
         raise ValueError("mode counts must be positive")
-    ranks = sorted(set(int(k) for k in ranks))
-    if any(k < 1 for k in ranks):
-        raise ValueError("channel ranks must be positive; off is automatic")
     supports = [
         sorted(set(u["residues"] if isinstance(u, dict) else u)) for u in units
     ]
@@ -247,11 +237,8 @@ def recover_global_modes(
                 global_feature_ridge=global_ridge,
             )
         )
-        settings = [("off", 0), ("on", None)] + [
-            (f"rank-{k}", k) for k in ranks
-        ]
-        for label, rank in settings:
-            model = channel_operator(operator, blocks, rank)
+        for label, coupled in (("off", False), ("on", True)):
+            model = channel_operator(operator, blocks, coupled)
             eigenvalues, vectors = np.linalg.eig(model)
             metric_norm = np.real(
                 np.sum(vectors.conj() * (g @ vectors), axis=0)
@@ -344,7 +331,6 @@ def recover_global_modes(
         enumeration=enumeration,
         local_dim=local_dim,
         n_units=len(supports),
-        ranks=ranks,
         lag_frames=int(ws.lag),
         frame_ps=frame_ps,
         modes=modes,

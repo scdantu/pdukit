@@ -113,6 +113,5 @@ verify-null  = 32
 mode-recovery             = on
 recovery-modes            = 4
 recovery-local-dim        = 0  ; local slow coordinates per PDU;
-recovery-channel-ranks    = 1,2,4  ; incoming-rank ablation budgets;
 recovery-combinations     = auto  ; auto:
 recovery-max-combinations = 256

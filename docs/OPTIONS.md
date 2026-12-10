@@ -299,7 +299,7 @@ At the end the units' own slow motions are combined to see how much of the prote
 | `mode-recovery` | on | on, off | at the end, assemble the local unit dynamics into global modes (on or off) |  |
 | `recovery-modes` | 10 |  | (global-mode recovery) number of reference global slow modes | planted_fast: 4, synthetic100: 4, synthetic36: 4 |
 | `recovery-local-dim` | 0 |  | local slow coordinates per PDU; 0 uses unit-dim |  |
-| `recovery-channel-ranks` | 1,2,4 |  | incoming-rank ablation budgets; off and full on are automatic |  |
+| `recovery-channel-ranks` |  |  | removed in 1.0.5a12 and ignored (rank-k budgets were faulty); kept so old parameter files load. Channels off and on are always reported |  |
 | `recovery-combinations` | auto | auto, all, singles-pairs | auto: exhaustive up to 8 PDUs; otherwise singles, pairs, leave-one-out and all |  |
 | `recovery-max-combinations` | 256 |  | (global-mode recovery) most unit combinations tried |  |
 | `recovery-subsets` | unset |  | optional JSON list of combinations of zero-based final PDU IDs |  |

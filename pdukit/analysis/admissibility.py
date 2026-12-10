@@ -13,7 +13,10 @@ P2  interface ratio  edge effective dimension of environment -> unit and
                      at several declared resolutions eta;
 P3  global           held-out loss of the units composed through their
                      interfaces, against the full-state predictor and the
-                     residues-on-their-own predictor.
+                     residues-on-their-own predictor, under three ways of
+                     regularising the least-squares maps (fixed ridge,
+                     ridge chosen by inner cross-validation, Ledoit-Wolf),
+                     against the units with residue labels permuted.
 
 Canonical directions are fitted on half the replicas and scored on the
 other half, then the halves swap; reported values average the two.
@@ -40,16 +43,45 @@ from pdukit.io.results.reader import ResultsReader
 from pdukit.io.tables import CsvWriter
 from pdukit.numerics.cohesion import compact_regions
 from pdukit.numerics.predictive import (
+    ComposedModel,
     cohesion_margin,
-    composed_loss,
+    covariances_from_sums,
     edge_dimension,
-    full_loss,
-    lagged_covariances,
+    fourth_moment,
+    full_losses,
+    lagged_sums,
+    ledoit_wolf,
     operator_correlations,
     pair_scores,
 )
 
 ETAS = (0.03, 0.05, 0.10, 0.15, 0.20)
+# P3 regularisation of the least-squares maps:
+#   fixed  the --ridge value for every predictor (the 1.0.5a11 behaviour);
+#   cv     each predictor's ridge chosen from RIDGES by its held-out loss
+#          inside the training fold (fit on one half of its replicas,
+#          score on the other, both ways), then refitted on the whole fold;
+#   lw     Ledoit-Wolf shrinkage of the training covariance of the inputs.
+REGULARISERS = ("fixed", "cv", "lw")
+RIDGES = (1e-4, 1e-3, 1e-2, 3e-2, 0.1, 0.3, 1.0)
+LW_JITTER = 1e-9
+
+
+def inner_split(segments):
+    """Two halves of a fold for choosing the ridge inside it.
+
+    Alternate replicas when there are two or more; otherwise the first
+    and second half of each replica in time.
+    """
+    segs = [tuple(int(x) for x in s) for s in segments]
+    if len(segs) >= 2:
+        return segs[0::2], segs[1::2]
+    a, b = [], []
+    for s, e in segs:
+        m = (s + e) // 2
+        a.append((s, m))
+        b.append((m, e))
+    return a, b
 
 
 class Progress:
@@ -87,6 +119,12 @@ class Progress:
                  f"ETA {self._fmt(eta)})")
 
 
+def _rtag(values):
+    """Ridges or shrinkages of the two folds as 'a/b' (one if equal)."""
+    v = [f"{x:.3g}" for x in values]
+    return v[0] if len(set(v)) == 1 else "/".join(v)
+
+
 def units_of(results):
     """Return a run's unit cores (0-based), else its final units."""
     ports = results.get("incoming_ports") or {}
@@ -101,8 +139,13 @@ class AdmissibilityCheck:
     """P1-P3 for one run's units on its own features."""
 
     def __init__(self, run, features, etas=ETAS, ridge=1e-3, n_null=1000,
-                 n_control=10, seed=0, lag=None, progress=None):
+                 n_control=10, seed=0, lag=None, progress=None,
+                 regularisers=REGULARISERS, ridges=RIDGES):
         """Load the run's units and features; build both replica folds."""
+        bad = set(regularisers) - set(REGULARISERS)
+        if bad or not regularisers:
+            raise ValueError(f"regularisers must be among {REGULARISERS}, "
+                             f"got {list(regularisers)}")
         self.log = progress or Progress(quiet=True)
         self.log.say(f"run {run}")
         res = ResultsReader.load(run)
@@ -131,13 +174,30 @@ class AdmissibilityCheck:
         for a, b in segs:                      # centre every replica
             X[a:b] -= X[a:b].mean(0)
         folds = (segs[0::2], segs[1::2])
-        self.cov = []
+        self.cov, self.inner, self.lw, self.lw_delta = [], [], [], []
         for k, f in enumerate(folds):
             t = time.perf_counter()
-            self.cov.append(lagged_covariances(X, f, self.lag)[:3])
+            halves = inner_split(f)
+            sums = [lagged_sums(X, h, self.lag) for h in halves]
+            Cxx, Cyy, Cxy, n, mx = covariances_from_sums(*sums)
+            self.cov.append((Cxx, Cyy, Cxy))
+            self.inner.append([covariances_from_sums(s)[:3] for s in sums])
+            el = self.log._fmt(time.perf_counter() - t)
             self.log.say(f"covariances fold {k + 1}/2 ({len(f)} replicas, "
-                         f"D = {X.shape[1]}) in "
-                         f"{self.log._fmt(time.perf_counter() - t)}")
+                         f"D = {X.shape[1]}, inner halves for the ridge "
+                         f"choice) in {el}")
+            if "lw" in regularisers:
+                t = time.perf_counter()
+                shrunk, delta = ledoit_wolf(
+                    Cxx, n, fourth_moment(X, f, self.lag, mx))
+                self.lw.append(shrunk)
+                self.lw_delta.append(delta)
+                self.log.say(f"Ledoit-Wolf fold {k + 1}/2: shrinkage "
+                             f"{delta:.4f} in "
+                             f"{self.log._fmt(time.perf_counter() - t)}")
+        del sums
+        self.regularisers = tuple(regularisers)
+        self.ridges = tuple(float(r) for r in ridges)
         self.etas, self.ridge = tuple(etas), float(ridge)
         self.n_null, self.n_control = int(n_null), int(n_control)
         self.rng = np.random.default_rng(seed)
@@ -210,59 +270,194 @@ class AdmissibilityCheck:
                           every=1)
         return rows
 
+    def _fit(self, make_loss, f):
+        """Losses of one predictor on outer fold f, per regulariser.
+
+        ``make_loss(train, test, ridges, Cxx_fit)`` returns held-out
+        losses at each ridge.  Returns {regulariser: (loss, ridge used)}.
+        """
+        train, test = self._both()[f]
+        out = {}
+        if "fixed" in self.regularisers:
+            out["fixed"] = (float(make_loss(train, test, [self.ridge],
+                                            None)[0]), self.ridge)
+        if "cv" in self.regularisers:
+            a, b = self.inner[f]
+            inner = (make_loss(a, b, self.ridges, None)
+                     + make_loss(b, a, self.ridges, None))
+            best = self.ridges[int(np.argmin(inner))]
+            out["cv"] = (float(make_loss(train, test, [best], None)[0]),
+                         best)
+        if "lw" in self.regularisers:
+            out["lw"] = (float(make_loss(train, test, [LW_JITTER],
+                                         self.lw[f])[0]), LW_JITTER)
+        return out
+
+    def _partition_losses(self, units, widths_of):
+        """Losses of one partition for each interface-width variant.
+
+        ``widths_of(models)`` returns {variant: {eta: widths}} given the
+        two outer fitted models.  Returns {variant: {(regulariser, eta
+        tag): (mean loss over folds, [ridges]), ("width", eta tag): total
+        interface width}}.
+        """
+        both = self._both()
+        outer = [ComposedModel(units, self.cols, tr, self.ridge)
+                 for tr, _ in both]
+        inner = []
+        if "cv" in self.regularisers:
+            inner = [[ComposedModel(units, self.cols, h, self.ridge)
+                      for h in self.inner[f]] for f in range(2)]
+        variants = widths_of(outer)
+        out = {}
+        for name, widths in variants.items():
+            res = {}
+            for eta in (None,) + self.etas:
+                w = None if eta is None else widths[eta]
+                tag = "none" if eta is None else f"{eta:g}"
+                res[("width", tag)] = 0.0 if w is None else float(
+                    sum(int(round(x)) for x in w))
+                per_fold = []
+                for f in range(2):
+                    test = both[f][1]
+                    fold = {}
+                    if "fixed" in self.regularisers:
+                        fold["fixed"] = (float(outer[f].losses(
+                            w, test, [self.ridge])[0]), self.ridge)
+                    if "cv" in self.regularisers:
+                        a, b = self.inner[f]
+                        scores = (inner[f][0].losses(w, b, self.ridges)
+                                  + inner[f][1].losses(w, a, self.ridges))
+                        best = self.ridges[int(np.argmin(scores))]
+                        fold["cv"] = (float(outer[f].losses(
+                            w, test, [best])[0]), best)
+                    if "lw" in self.regularisers:
+                        fold["lw"] = (float(outer[f].losses(
+                            w, test, [LW_JITTER], Cxx_fit=self.lw[f])[0]),
+                            LW_JITTER)
+                    per_fold.append(fold)
+                for reg in self.regularisers:
+                    res[(reg, tag)] = (
+                        float(np.mean([pf[reg][0] for pf in per_fold])),
+                        [pf[reg][1] for pf in per_fold])
+            out[name] = res
+        return out
+
     def summary_rows(self, unit_rows):
-        """P3: composed against full and independent, with a control."""
-        out = []
+        """P3: composed against full and independent, with controls.
+
+        Controls are the units with residue labels randomly permuted (same
+        sizes, overlaps and coverage), each with its own interface widths
+        measured like the units' (held-out environment -> unit
+        correlations), scored on both folds like the units.
+        """
         both = self._both()
         t = time.perf_counter()
-        full = np.mean([full_loss(tr, te, self.ridge) for tr, te in both])
-        self.log.say(f"P3 full-state loss {full:.4g} in "
-                     f"{self.log._fmt(time.perf_counter() - t)}")
-        t = time.perf_counter()
-        single = [[i] for i in range(self.N)]
-        indep = np.mean([composed_loss(single, self.cols, tr, te, None,
-                                       self.ridge) for tr, te in both])
-        self.log.say(f"P3 residues-on-their-own loss {indep:.4g} in "
-                     f"{self.log._fmt(time.perf_counter() - t)}")
-        sizes = [len(S) for S in self.units]
-        levels = (None,) + self.etas
-        t_eta = time.perf_counter()
-        for n_done, eta in enumerate(levels, 1):
-            tag = "none" if eta is None else f"{eta:g}"
-            widths = None if eta is None else \
-                [row[f"r_in_{eta:g}"] for row in unit_rows]
-            comp = np.mean([composed_loss(self.units, self.cols, tr, te,
-                                          widths, self.ridge)
-                            for tr, te in both])
-            ctrl = []
-            for _ in range(self.n_control):
-                perm = self.rng.permutation(self.N)
-                parts, i = [], 0
-                for s in sizes:
-                    parts.append(sorted(perm[i:i + s].tolist()))
-                    i += s
-                    if i >= self.N:
-                        break
-                tr, te = both[0]
-                ctrl.append(composed_loss(parts, self.cols, tr, te,
-                                          widths[:len(parts)] if widths
-                                          else None, self.ridge))
+        base = {}
+        for name, make in (
+                ("full", lambda tr, te, r, C: full_losses(tr, te, r, C)),
+                ("independent", lambda tr, te, r, C: ComposedModel(
+                    [[i] for i in range(self.N)], self.cols, tr, self.ridge,
+                    max_width=0).losses(None, te, r, Cxx_fit=C))):
+            fits = [self._fit(make, f) for f in range(2)]
+            base[name] = {reg: (float(np.mean([x[reg][0] for x in fits])),
+                                [x[reg][1] for x in fits])
+                          for reg in self.regularisers}
+            self.log.say(f"P3 {name} loss: " + ", ".join(
+                f"{reg} {v[0]:.5g} (ridge {_rtag(v[1])})"
+                for reg, v in base[name].items())
+                + f" in {self.log._fmt(time.perf_counter() - t)}")
+            t = time.perf_counter()
+        for reg in ("cv",):
+            if reg in self.regularisers:
+                for name in base:
+                    for r in base[name][reg][1]:
+                        if r in (self.ridges[0], self.ridges[-1]):
+                            self.log.say(f"WARNING: {name} cv ridge {r:g} "
+                                         "is at the edge of the grid")
+
+        unit_w = {eta: [row[f"r_in_{eta:g}"] for row in unit_rows]
+                  for eta in self.etas}
+
+        def unit_widths(_models):
+            return {"units": unit_w}
+
+        def control_widths(models):
+            own = {eta: [] for eta in self.etas}
+            for k in range(len(models[0].units)):
+                sig = [m.heldout_sigmas(k, both[f][1])
+                       for f, m in enumerate(models)]
+                for eta in self.etas:
+                    own[eta].append(float(np.mean(
+                        [edge_dimension(s, eta) for s in sig])))
+            # own: the control's interfaces measured like the units';
+            # matched: the units' widths, the same interface budget
+            return {"own": own, "matched": unit_w}
+
+        controls = []
+        for _ in range(self.n_control):
+            perm = self.rng.permutation(self.N)
+            controls.append([sorted(int(perm[i]) for i in S)
+                             for S in self.units])
+        n_parts = 1 + len(controls)
+        self.log.say(f"P3 composed predictors: units + {len(controls)} "
+                     f"permuted controls, {len(self.etas) + 1} interface "
+                     f"levels, regularisers {', '.join(self.regularisers)}")
+        t_parts = time.perf_counter()
+        units_res = self._partition_losses(self.units, unit_widths)["units"]
+        self.log.step("P3 partitions", 1, n_parts, t_parts, every=1)
+        ctrl_res = []
+        for c, parts in enumerate(controls, 2):
+            ctrl_res.append(self._partition_losses(parts, control_widths))
+            self.log.step("P3 partitions", c, n_parts, t_parts, every=1)
+
+        out = []
+        for reg in self.regularisers:
+            full, rf = base["full"][reg]
+            indep, ri = base["independent"][reg]
             gap = indep - full
-            out.append(dict(
-                interface_eta=tag, L_full=full, L_independent=indep,
-                L_composed=comp, excess=comp - full,
-                relative_excess=(comp - full) / full,
-                gap_recovered=(indep - comp) / gap if gap else float("nan"),
-                control_gap_recovered=float(np.mean(
-                    [(indep - c) / gap for c in ctrl])) if gap and ctrl
-                else float("nan"),
-            ))
-            self.log.say(
-                f"P3 interfaces at eta {tag}: gap recovered "
-                f"{out[-1]['gap_recovered']:.3f} (random partitions "
-                f"{out[-1]['control_gap_recovered']:.3f})")
-            self.log.step("P3 eta levels", n_done, len(levels), t_eta,
-                          every=1)
+            for eta in (None,) + self.etas:
+                tag = "none" if eta is None else f"{eta:g}"
+                comp, rc = units_res[(reg, tag)]
+                g = (indep - comp) / gap if gap else float("nan")
+                row = dict(
+                    regulariser=reg, interface_eta=tag,
+                    ridge_full=_rtag(rf), ridge_independent=_rtag(ri),
+                    ridge_composed=_rtag(rc),
+                    lw_shrinkage=_rtag(self.lw_delta) if reg == "lw"
+                    else "",
+                    L_full=full, L_independent=indep, L_composed=comp,
+                    excess=comp - full, relative_excess=(comp - full) / full,
+                    gap_recovered=g,
+                    interface_width=units_res[("width", tag)],
+                )
+                for var, label in (("own", "control"),
+                                   ("matched", "control_matched")):
+                    cg = np.array([(indep - cr[var][(reg, tag)][0]) / gap
+                                   for cr in ctrl_res]) \
+                        if gap and ctrl_res else np.array([])
+                    nan = float("nan")
+                    row[f"{label}_gap_recovered"] = float(cg.mean()) \
+                        if len(cg) else nan
+                    row[f"{label}_gap_sd"] = float(cg.std(ddof=1)) \
+                        if len(cg) > 1 else nan
+                    row[f"{label}_gap_max"] = float(cg.max()) \
+                        if len(cg) else nan
+                    row[f"p_{label}"] = float(
+                        (1 + np.sum(cg >= g)) / (len(cg) + 1)) \
+                        if len(cg) else nan
+                row["control_interface_width"] = float(np.mean(
+                    [cr["own"][("width", tag)] for cr in ctrl_res])) \
+                    if ctrl_res else float("nan")
+                out.append(row)
+                self.log.say(
+                    f"P3 {reg:5s} eta {tag:>4}: gap recovered {g:.3f} "
+                    f"(width {row['interface_width']:.0f}); controls own "
+                    f"widths {row['control_gap_recovered']:.3f} (width "
+                    f"{row['control_interface_width']:.0f}, p "
+                    f"{row['p_control']:.3f}), matched widths "
+                    f"{row['control_matched_gap_recovered']:.3f} (p "
+                    f"{row['p_control_matched']:.3f})")
         return out
 
     def write(self, outdir):
@@ -273,18 +468,19 @@ class AdmissibilityCheck:
         self.log.say(f"P1/P2 per unit ({len(self.units)} units, "
                      f"{self.n_null} random + compact nulls per size)")
         units = self.unit_rows(W)
-        self.log.say(f"P3 composed predictors at {len(self.etas) + 1} "
-                     f"interface levels, {self.n_control} random partitions "
-                     "each")
         summary = self.summary_rows(units)
         note = ("held-out (two replica folds); P1 null is NOT adjusted for "
                 "the search, so p-values are optimistic")
         p1 = CsvWriter(out / "admissibility_units.csv").write(
             units, note=note)
         p2 = CsvWriter(out / "admissibility_summary.csv").write(
-            summary, note="P3: loss of the composed units vs the full-state "
-            "and the residues-on-their-own predictors; control = random "
-            "partitions with the same unit sizes")
+            summary, note="P3: held-out loss of the composed units vs the "
+            "full-state and residues-on-their-own predictors, per "
+            "regulariser (fixed ridge, cv = ridge chosen inside the "
+            "training fold, lw = Ledoit-Wolf); controls = the units with "
+            "residue labels permuted, scored on both folds, with their own "
+            "interface widths (control_*) and with the units' widths "
+            "(control_matched_*)")
         p3 = CsvWriter(out / "admissibility_pair_scores.csv").write(
             [{"residue": i, **{str(j): round(float(W[i, j]), 6)
                                for j in range(self.N)}}
@@ -306,7 +502,15 @@ def main(argv=None):
                     help="lag in feature frames (default: the run's)")
     ap.add_argument("--n-null", type=int, default=1000)
     ap.add_argument("--n-control", type=int, default=10)
-    ap.add_argument("--ridge", type=float, default=1e-3)
+    ap.add_argument("--ridge", type=float, default=1e-3,
+                    help="ridge of the canonical directions, and of the "
+                    "P3 maps under 'fixed' (default %(default)s)")
+    ap.add_argument("--regularisers", default=",".join(REGULARISERS),
+                    help="P3 regularisation of the least-squares maps: "
+                    "fixed, cv, lw (default %(default)s)")
+    ap.add_argument("--ridges", default=",".join(f"{r:g}" for r in RIDGES),
+                    help="grid for the cv ridge choice (default "
+                    "%(default)s)")
     ap.add_argument("--quiet", action="store_true",
                     help="no progress lines (results summary only)")
     a = ap.parse_args(argv)
@@ -314,7 +518,9 @@ def main(argv=None):
     chk = AdmissibilityCheck(
         a.run, a.features, etas=[float(x) for x in a.etas.split(",")],
         ridge=a.ridge, n_null=a.n_null, n_control=a.n_control, lag=a.lag,
-        progress=log)
+        progress=log,
+        regularisers=[x for x in a.regularisers.split(",") if x],
+        ridges=[float(x) for x in a.ridges.split(",")])
     paths, units, summary = chk.write(a.outdir)
     log.say("done")
     for p in paths:
@@ -324,7 +530,10 @@ def main(argv=None):
           f"P1 p_compact < 0.05 for "
           f"{sum(u['p_compact'] < 0.05 for u in units)}/{len(units)}")
     for s in summary:
-        print(f"  interfaces at eta {s['interface_eta']:>5}: "
-              f"gap recovered {s['gap_recovered']:.3f} "
-              f"(random partitions {s['control_gap_recovered']:.3f})")
+        print(f"  {s['regulariser']:5s} eta {s['interface_eta']:>5}: "
+              f"gap {s['gap_recovered']:.3f} | controls own widths "
+              f"{s['control_gap_recovered']:.3f} (p {s['p_control']:.3f})"
+              f" | matched widths {s['control_matched_gap_recovered']:.3f}"
+              f" (p {s['p_control_matched']:.3f}) | ridges full "
+              f"{s['ridge_full']}, composed {s['ridge_composed']}")
     return 0

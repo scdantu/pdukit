@@ -465,8 +465,9 @@ recovery-modes = 10
 ; local slow coordinates per PDU; 0 uses unit-dim
 recovery-local-dim = 0
 
-; incoming-rank ablation budgets; off and full on are automatic
-recovery-channel-ranks = 1,2,4
+; removed in 1.0.5a12 and ignored (rank-k budgets were faulty); kept so old
+; parameter files load. Channels off and on are always reported
+recovery-channel-ranks = 
 
 ; auto: exhaustive up to 8 PDUs; otherwise singles, pairs, leave-one-out and
 ; all [auto, all, singles-pairs]

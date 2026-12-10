@@ -157,9 +157,30 @@ def test_admissibility_tables_on_the_planted_blocks(tmp_path):
     assert all(u["margin"] > 0 and u["p_random"] < 0.05 for u in units)
     # block 1 is driven by block 0 through one channel: a narrow interface
     assert units[1]["r_in_0.3"] < units[1]["d_0.3"]
-    best = max(s["gap_recovered"] for s in summary)
-    ctrl = max(s["control_gap_recovered"] for s in summary)
-    assert best > 0.9 and best > ctrl
+    assert {s["regulariser"] for s in summary} == {"fixed", "cv", "lw"}
+    for reg in ("fixed", "cv", "lw"):
+        rows = [s for s in summary if s["regulariser"] == reg]
+        best = max(s["gap_recovered"] for s in rows)
+        assert best > 0.9, reg
+        # the planted blocks beat every permuted control at their best eta
+        top = max(rows, key=lambda s: s["gap_recovered"])
+        assert top["gap_recovered"] > top["control_gap_max"], reg
+
+
+def test_admissibility_refuses_an_unknown_regulariser(tmp_path):
+    from pdukit.analysis.admissibility import AdmissibilityCheck
+
+    run, cache = _fake_run(tmp_path, BLOCKS)
+    with pytest.raises(ValueError, match="regularisers"):
+        AdmissibilityCheck(run, cache, regularisers=["ridge"])
+
+
+def test_inner_split_alternates_replicas_or_halves_one():
+    from pdukit.analysis.admissibility import inner_split
+
+    assert inner_split([(0, 10), (10, 20), (20, 30)]) == (
+        [(0, 10), (20, 30)], [(10, 20)])
+    assert inner_split([(0, 10)]) == ([(0, 5)], [(5, 10)])
 
 
 def test_admissibility_needs_two_replicas(tmp_path):
@@ -178,3 +199,113 @@ def test_feature_cache_reader_names_a_missing_file(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="feature cache"):
         FeatureCacheReader(tmp_path / "nope.npz")
+
+
+# --- P3 regularisation (1.0.5a12) ------------------------------------------
+
+def _old_composed_loss(units, cols, train, test, widths, ridge=1e-3):
+    """The 1.0.5a11 composed predictor, kept as a reference."""
+    from pdukit.numerics.predictive import predictor_loss, ridge_predictor
+
+    Cxx, Cyy, Cxy = train
+    D = Cxx.shape[0]
+    K = np.zeros((D, D))
+    hits = np.zeros(D)
+    covered = set()
+    for k, S in enumerate(units):
+        sc = np.concatenate([cols[i] for i in S])
+        ec = np.setdiff1d(np.arange(D), sc)
+        parts = [np.eye(D)[:, sc]]
+        w = int(round(widths[k])) if widths is not None else 0
+        if w > 0:
+            A, _, _ = canonical_directions(
+                Cxx[np.ix_(ec, ec)], Cyy[np.ix_(sc, sc)],
+                Cxy[np.ix_(ec, sc)], ridge, w)
+            Gz = np.zeros((D, A.shape[1]))
+            Gz[ec] = A
+            parts.append(Gz)
+        G = np.hstack(parts)
+        K[:, sc] += ridge_predictor(G, Cxx, Cxy[:, sc], ridge)
+        hits[sc] += 1
+        covered |= set(S)
+    for i in range(len(cols)):
+        if i not in covered:
+            c = np.asarray(cols[i])
+            K[:, c] += ridge_predictor(np.eye(D)[:, c], Cxx, Cxy[:, c], ridge)
+            hits[c] += 1
+    K /= np.maximum(hits, 1)[None, :]
+    return predictor_loss(K, *test)
+
+
+def test_pooled_sums_give_the_covariances_of_all_segments():
+    from pdukit.numerics.predictive import covariances_from_sums, lagged_sums
+
+    X = np.random.default_rng(4).normal(size=(600, 5))
+    segs = [(0, 200), (200, 450), (450, 600)]
+    whole = lagged_covariances(X, segs, 3)
+    pooled = covariances_from_sums(lagged_sums(X, segs[:1], 3),
+                                   lagged_sums(X, segs[1:], 3))
+    for a, b in zip(whole, pooled[:4]):
+        assert np.allclose(a, b)
+
+
+def test_ridge_path_matches_the_direct_solve():
+    from pdukit.numerics.predictive import RidgePath, ridge_predictor
+
+    Cxx, _, Cxy = split()[0]
+    G = np.random.default_rng(5).normal(size=(Cxx.shape[0], 7))
+    for g in (G, None):
+        p = RidgePath(g, Cxx, Cxy[:, :6])
+        for r in (1e-4, 0.1, 1.0):
+            gg = np.eye(Cxx.shape[0]) if g is None else g
+            direct = ridge_predictor(gg, Cxx, Cxy[:, :6], r)
+            assert np.allclose(p.map(r), direct)
+
+
+def test_composed_loss_is_unchanged_by_the_refactor():
+    tr, te = split()
+    overlapping = [BLOCKS[0] + [4], BLOCKS[1], [9, 10]]
+    for units, widths in ((BLOCKS, [1, 2, 0]), (overlapping, [2, 1, 1]),
+                          (BLOCKS, None)):
+        assert composed_loss(units, COLS, tr, te, widths) == pytest.approx(
+            _old_composed_loss(units, COLS, tr, te, widths), rel=1e-9)
+
+
+def test_ledoit_wolf_matches_the_textbook_formula():
+    from pdukit.numerics.predictive import fourth_moment, ledoit_wolf
+
+    rng = np.random.default_rng(6)
+    X = rng.normal(size=(80, 6)) @ rng.normal(size=(6, 6))
+    Cxx, _, _, n = lagged_covariances(X, [(0, 80)], 1)
+    x = X[:79] - X[:79].mean(0)
+    shrunk, delta = ledoit_wolf(Cxx, n, fourth_moment(X, [(0, 80)], 1,
+                                                      X[:79].mean(0)))
+    mu = np.trace(Cxx) / 6
+    d2 = np.sum((Cxx - mu * np.eye(6)) ** 2)
+    b2 = sum(np.sum((np.outer(v, v) - Cxx) ** 2) for v in x) / n ** 2
+    assert delta == pytest.approx(min(b2, d2) / d2)
+    assert 0 < delta < 1
+    assert np.allclose(shrunk, delta * mu * np.eye(6) + (1 - delta) * Cxx)
+    try:
+        from sklearn.covariance import ledoit_wolf as sk_lw
+    except ImportError:
+        return
+    assert delta == pytest.approx(sk_lw(x, assume_centered=True)[1],
+                                  rel=1e-6)
+
+
+def test_cross_validated_ridge_tames_an_overfitting_full_predictor():
+    from pdukit.numerics.predictive import full_losses
+
+    short = planted(frames=120, seed=1)       # 36 inputs, ~60 frames a half
+    halves = [lagged_covariances(short, [(0, 60)], 2)[:3],
+              lagged_covariances(short, [(60, 120)], 2)[:3]]
+    train = lagged_covariances(short, [(0, 120)], 2)[:3]
+    test = lagged_covariances(planted(seed=2), [(0, 6000)], 2)[:3]
+    grid = (1e-4, 1e-3, 1e-2, 3e-2, 0.1, 0.3, 1.0)
+    inner = (full_losses(halves[0], halves[1], grid)
+             + full_losses(halves[1], halves[0], grid))
+    best = grid[int(np.argmin(inner))]
+    assert best > 1e-3
+    assert full_losses(train, test, [best])[0] < full_losses(
+        train, test, [1e-3])[0]

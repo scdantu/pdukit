@@ -467,7 +467,7 @@ class DiscoverUnitsStage:
 
 
 class ReportModesStage:
-    """Report local-basis combinations with channels off/on/rank limited."""
+    """Report local-basis combinations with channels off and on."""
 
     code = "MOD"
 
@@ -488,13 +488,18 @@ class ReportModesStage:
         if args.recovery_subsets:
             with open(args.recovery_subsets) as stream:
                 subsets = json.load(stream)
+        if args.recovery_channel_ranks:
+            log(
+                "recovery-channel-ranks is ignored: rank-k channel budgets "
+                "were removed in 1.0.5a12 (faulty; branch modes-rank-k); "
+                "channels off and on are reported"
+            )
         start = time.perf_counter()
         result = recover_global_modes(
             state.ws,
             state.units,
             n_modes=args.recovery_modes,
             local_dim=args.recovery_local_dim or args.unit_dim,
-            ranks=args.recovery_channel_ranks,
             policy=args.recovery_combinations,
             max_combinations=args.recovery_max_combinations,
             subsets=subsets,
@@ -509,5 +514,5 @@ class ReportModesStage:
         log(
             f"global-mode recovery: {len(result['combinations'])} PDU "
             f"combinations, {len(result['modes'])} reference modes; "
-            "channels off/on/rank limited"
+            "channels off and on"
         )

@@ -31,6 +31,7 @@ MODULES = {
     "ensemble": "membership as a field: C_ij over lag, data and seed",
     "refmodes": "units vs fixed reference global modes (C-alpha, dihedral)",
     "admissible": "units as a predictive decomposition: P1-P3",
+    "modes": "rerun global-mode recovery on a finished run",
     "view": "interactive viewer of runs on the structure (pdukit[view])",
 }
 
@@ -111,6 +112,8 @@ def main(argv=None):
         from pdukit.analysis.ensemble import main as run_module
     elif module == "admissible":
         from pdukit.analysis.admissibility import main as run_module
+    elif module == "modes":
+        from pdukit.cli.modes_replay import main as run_module
     elif module == "refmodes":
         from pdukit.cog.reference_modes import main as run_module
     elif module == "view":

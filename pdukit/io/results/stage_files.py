@@ -407,10 +407,7 @@ def write_mode_recovery(outdir, report):
         "reconstructed relaxation times are reported separately.",
         "",
         "Channels off removes cross-PDU blocks of the fitted propagator. "
-        "Rank-k retains k incoming directions per target PDU against all "
-        "other selected PDUs jointly. On retains every fitted cross block. "
-        "These ranks are ablation budgets, not theta-calibrated detected "
-        "channel counts.",
+        "On retains every fitted cross block.",
         "",
         "Results use the same sampled ensemble as detection and are "
         "in-sample. Overlapping supports and redundant coordinates are "

@@ -134,7 +134,7 @@ def test_cli_defaults_and_parameter_roundtrip(tmp_path):
     )
     assert again.split_method == "markov-stability"
     assert again.split_markov_time == 4
-    assert again.recovery_channel_ranks == [1, 2, 4]
+    assert again.recovery_channel_ranks == []
 
 
 def test_readers_use_final_split_supports(tmp_path):

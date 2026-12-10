@@ -84,7 +84,6 @@ merge-overlap = 0.5  ; family = overlap >= half with majority core; parent = uni
 mode-recovery = on
 recovery-modes = 10
 recovery-local-dim = 0
-recovery-channel-ranks = 1,2,4
 recovery-combinations = auto
 recovery-max-combinations = 256
 

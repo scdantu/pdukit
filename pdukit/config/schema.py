@@ -147,7 +147,7 @@ SETTINGS = [
     ('global-mode recovery', 'mode-recovery', 'mode_recovery', 'str', 'on', ['on', 'off'], False, False, 'at the end, assemble the local unit dynamics into global modes (on or off)'),
     ('global-mode recovery', 'recovery-modes', 'recovery_modes', 'int', 10, None, False, False, '(global-mode recovery) number of reference global slow modes'),
     ('global-mode recovery', 'recovery-local-dim', 'recovery_local_dim', 'int', 0, None, False, False, 'local slow coordinates per PDU; 0 uses unit-dim'),
-    ('global-mode recovery', 'recovery-channel-ranks', 'recovery_channel_ranks', 'str', '1,2,4', None, False, False, 'incoming-rank ablation budgets; off and full on are automatic'),
+    ('global-mode recovery', 'recovery-channel-ranks', 'recovery_channel_ranks', 'str', '', None, False, False, 'removed in 1.0.5a12 and ignored (rank-k budgets were faulty); kept so old parameter files load. Channels off and on are always reported'),
     ('global-mode recovery', 'recovery-combinations', 'recovery_combinations', 'str', 'auto', ['auto', 'all', 'singles-pairs'], False, False, 'auto: exhaustive up to 8 PDUs; otherwise singles, pairs, leave-one-out and all'),
     ('global-mode recovery', 'recovery-max-combinations', 'recovery_max_combinations', 'int', 256, None, False, False, '(global-mode recovery) most unit combinations tried'),
     ('global-mode recovery', 'recovery-subsets', 'recovery_subsets', 'str', None, None, False, False, 'optional JSON list of combinations of zero-based final PDU IDs'),

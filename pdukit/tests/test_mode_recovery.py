@@ -30,12 +30,11 @@ def workspace(operator):
 def test_channels_restore_coupled_modes_not_just_their_span(tmp_path):
     ws = workspace([[0.85, 0.1], [0.1, 0.85]])
     report = recover_global_modes(
-        ws, [[0], [1]], n_modes=2, local_dim=1, ranks=[1], frame_ps=20
+        ws, [[0], [1]], n_modes=2, local_dim=1, frame_ps=20
     )
     full = [r for r in report["rows"] if r["combination"] == 0]
     on = [r for r in full if r["channels"] == "on"]
     off = [r for r in full if r["channels"] == "off"]
-    ranked = [r for r in full if r["channels"] == "rank-1"]
     assert all(r["coverage_fraction"] == pytest.approx(1) for r in full)
     assert all(r["mode_overlap_squared"] > 0.999999 for r in on)
     assert all(abs(r["timescale_relative_error"]) < 1e-9 for r in on)
@@ -43,9 +42,7 @@ def test_channels_restore_coupled_modes_not_just_their_span(tmp_path):
     assert all(
         r["prediction_r2_gain_vs_off"] == pytest.approx(0.01) for r in on
     )
-    assert [r["prediction_r2"] for r in ranked] == pytest.approx(
-        [r["prediction_r2"] for r in on]
-    )
+    assert {r["channels"] for r in report["rows"]} == {"off", "on"}
     singles = [r for r in report["rows"] if r["units"] == [0]]
     assert all(r["coverage_fraction"] == pytest.approx(0.5) for r in singles)
     assert all(abs(r["prediction_r2_gain_vs_off"]) < 1e-12 for r in singles)
@@ -90,19 +87,18 @@ def test_overlapping_coordinates_are_reported_and_remain_finite():
     assert all(np.isfinite(r["prediction_r2"]) for r in report["rows"])
 
 
-def test_channel_budget_is_joint_against_the_rest():
+def test_channels_off_keeps_only_the_unit_blocks():
     rng = np.random.default_rng(5)
     operator = rng.normal(size=(6, 6))
     blocks = [np.array([0, 1]), np.array([2, 3]), np.array([4, 5])]
-    reduced = channel_operator(operator, blocks, rank=1)
+    off = channel_operator(operator, blocks, coupled=False)
+    on = channel_operator(operator, blocks, coupled=True)
+    assert np.allclose(on, operator)
     for block in blocks:
         others = np.setdiff1d(np.arange(6), block)
-        assert (
-            np.linalg.matrix_rank(reduced[np.ix_(others, block)], tol=1e-10)
-            <= 1
-        )
+        assert np.allclose(off[np.ix_(others, block)], 0)
         assert np.allclose(
-            reduced[np.ix_(block, block)], operator[np.ix_(block, block)]
+            off[np.ix_(block, block)], operator[np.ix_(block, block)]
         )
 
 
@@ -113,3 +109,7 @@ def test_combination_cap_is_explicit_and_keeps_full_case():
     assert len(combination_sets(3)[0]) == 7
     with pytest.raises(ValueError, match="out of range"):
         combination_sets(2, explicit=[[2]])
+
+
+# Rank-k channel budgets and their known-fault tests (planted ring,
+# 10 Dec 2026) live on the branch modes-rank-k; removed in 1.0.5a12.
