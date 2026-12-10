@@ -29,6 +29,8 @@ Tables: admissibility_units.csv (one row per unit), admissibility_summary
 from __future__ import annotations
 
 import argparse
+import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +52,41 @@ from pdukit.numerics.predictive import (
 ETAS = (0.03, 0.05, 0.10, 0.15, 0.20)
 
 
+class Progress:
+    """Timestamped progress lines with elapsed time and ETA, flushed."""
+
+    def __init__(self, stream=None, quiet=False):
+        """Start the clock."""
+        self.t0 = time.perf_counter()
+        self.stream = stream or sys.stdout
+        self.quiet = quiet
+
+    @staticmethod
+    def _fmt(sec):
+        sec = int(round(sec))
+        h, rem = divmod(sec, 3600)
+        m, s = divmod(rem, 60)
+        return f"{h}h{m:02d}m" if h else f"{m}m{s:02d}s"
+
+    def say(self, msg):
+        """Print one line: wall clock, elapsed, message."""
+        if self.quiet:
+            return
+        now = time.strftime("%H:%M:%S")
+        el = self._fmt(time.perf_counter() - self.t0)
+        print(f"[{now} +{el}] ADM  {msg}", file=self.stream, flush=True)
+
+    def step(self, label, done, total, t_start, every=None):
+        """Report item ``done`` of ``total`` with an ETA for the loop."""
+        every = every or max(1, total // 10)
+        if done % every and done != total:
+            return
+        el = time.perf_counter() - t_start
+        eta = el / done * (total - done) if done else 0.0
+        self.say(f"{label}: {done}/{total}  ({self._fmt(el)} so far, "
+                 f"ETA {self._fmt(eta)})")
+
+
 def units_of(results):
     """Return a run's unit cores (0-based), else its final units."""
     ports = results.get("incoming_ports") or {}
@@ -64,16 +101,26 @@ class AdmissibilityCheck:
     """P1-P3 for one run's units on its own features."""
 
     def __init__(self, run, features, etas=ETAS, ridge=1e-3, n_null=1000,
-                 n_control=10, seed=0, lag=None):
+                 n_control=10, seed=0, lag=None, progress=None):
         """Load the run's units and features; build both replica folds."""
+        self.log = progress or Progress(quiet=True)
+        self.log.say(f"run {run}")
         res = ResultsReader.load(run)
         self.units = [u for u in units_of(res) if len(u) >= 2]
         if not self.units:
             raise ValueError(f"{run}: no units with two or more residues")
+        self.log.say(f"{len(self.units)} units, sizes "
+                     f"{sorted((len(u) for u in self.units), reverse=True)}")
         args = res.get("args", {})
         self.lag = int(lag if lag is not None else args.get("lag", 1))
+        t = time.perf_counter()
+        self.log.say(f"loading features {features}")
         data = FeatureCacheReader(features).load()
         F, segs = data["feats"], data["segments"]
+        self.log.say(f"features {F.shape[0]} frames x {F.shape[1]} residues"
+                     f" x {F.shape[2]} ({F.nbytes / 1e9:.1f} GB), "
+                     f"{len(segs)} replicas, lag {self.lag}; loaded in "
+                     f"{self.log._fmt(time.perf_counter() - t)}")
         if len(segs) < 2:
             raise ValueError("held-out scoring needs at least two replicas")
         self.adj = data["adjacency"]
@@ -84,7 +131,13 @@ class AdmissibilityCheck:
         for a, b in segs:                      # centre every replica
             X[a:b] -= X[a:b].mean(0)
         folds = (segs[0::2], segs[1::2])
-        self.cov = [lagged_covariances(X, f, self.lag)[:3] for f in folds]
+        self.cov = []
+        for k, f in enumerate(folds):
+            t = time.perf_counter()
+            self.cov.append(lagged_covariances(X, f, self.lag)[:3])
+            self.log.say(f"covariances fold {k + 1}/2 ({len(f)} replicas, "
+                         f"D = {X.shape[1]}) in "
+                         f"{self.log._fmt(time.perf_counter() - t)}")
         self.etas, self.ridge = tuple(etas), float(ridge)
         self.n_null, self.n_control = int(n_null), int(n_control)
         self.rng = np.random.default_rng(seed)
@@ -95,8 +148,13 @@ class AdmissibilityCheck:
 
     def pair_scores(self):
         """Held-out W averaged over the two directions."""
-        Ws = [pair_scores(tr, te, self.cols, self.ridge)[1]
-              for tr, te in self._both()]
+        Ws = []
+        for k, (tr, te) in enumerate(self._both()):
+            t = time.perf_counter()
+            label = f"P1 pair scores, direction {k + 1}/2, residues"
+            Ws.append(pair_scores(
+                tr, te, self.cols, self.ridge,
+                progress=lambda i, n: self.log.step(label, i, n, t))[1])
         return 0.5 * (Ws[0] + Ws[1])
 
     def _ucols(self, S):
@@ -107,6 +165,7 @@ class AdmissibilityCheck:
         D = self.N * self.K
         nulls, compact = {}, {}
         rows = []
+        t_units = time.perf_counter()
         for k, S in enumerate(self.units):
             s = len(S)
             cin, cout, m = cohesion_margin(W, S)
@@ -142,18 +201,33 @@ class AdmissibilityCheck:
                 row[f"Q_{tag}"] = r / v["self"] if v["self"] > 0 \
                     else float("nan")
             rows.append(row)
+            self.log.say(
+                f"P1/P2 unit {k + 1}/{len(self.units)} ({s} res): margin "
+                f"{m:+.4f}, p_random {row['p_random']:.3f}, p_compact "
+                f"{row['p_compact']:.3f}, r_in(0.15) "
+                f"{row.get('r_in_0.15', float('nan')):.2f}")
+            self.log.step("P1/P2 units", k + 1, len(self.units), t_units,
+                          every=1)
         return rows
 
     def summary_rows(self, unit_rows):
         """P3: composed against full and independent, with a control."""
         out = []
         both = self._both()
+        t = time.perf_counter()
         full = np.mean([full_loss(tr, te, self.ridge) for tr, te in both])
+        self.log.say(f"P3 full-state loss {full:.4g} in "
+                     f"{self.log._fmt(time.perf_counter() - t)}")
+        t = time.perf_counter()
         single = [[i] for i in range(self.N)]
         indep = np.mean([composed_loss(single, self.cols, tr, te, None,
                                        self.ridge) for tr, te in both])
+        self.log.say(f"P3 residues-on-their-own loss {indep:.4g} in "
+                     f"{self.log._fmt(time.perf_counter() - t)}")
         sizes = [len(S) for S in self.units]
-        for eta in (None,) + self.etas:
+        levels = (None,) + self.etas
+        t_eta = time.perf_counter()
+        for n_done, eta in enumerate(levels, 1):
             tag = "none" if eta is None else f"{eta:g}"
             widths = None if eta is None else \
                 [row[f"r_in_{eta:g}"] for row in unit_rows]
@@ -183,13 +257,25 @@ class AdmissibilityCheck:
                     [(indep - c) / gap for c in ctrl])) if gap and ctrl
                 else float("nan"),
             ))
+            self.log.say(
+                f"P3 interfaces at eta {tag}: gap recovered "
+                f"{out[-1]['gap_recovered']:.3f} (random partitions "
+                f"{out[-1]['control_gap_recovered']:.3f})")
+            self.log.step("P3 eta levels", n_done, len(levels), t_eta,
+                          every=1)
         return out
 
     def write(self, outdir):
         """Compute everything and write the three tables; return paths."""
         out = Path(outdir)
+        self.log.say("P1 held-out pair scores (two folds)")
         W = self.pair_scores()
+        self.log.say(f"P1/P2 per unit ({len(self.units)} units, "
+                     f"{self.n_null} random + compact nulls per size)")
         units = self.unit_rows(W)
+        self.log.say(f"P3 composed predictors at {len(self.etas) + 1} "
+                     f"interface levels, {self.n_control} random partitions "
+                     "each")
         summary = self.summary_rows(units)
         note = ("held-out (two replica folds); P1 null is NOT adjusted for "
                 "the search, so p-values are optimistic")
@@ -221,11 +307,16 @@ def main(argv=None):
     ap.add_argument("--n-null", type=int, default=1000)
     ap.add_argument("--n-control", type=int, default=10)
     ap.add_argument("--ridge", type=float, default=1e-3)
+    ap.add_argument("--quiet", action="store_true",
+                    help="no progress lines (results summary only)")
     a = ap.parse_args(argv)
+    log = Progress(quiet=a.quiet)
     chk = AdmissibilityCheck(
         a.run, a.features, etas=[float(x) for x in a.etas.split(",")],
-        ridge=a.ridge, n_null=a.n_null, n_control=a.n_control, lag=a.lag)
+        ridge=a.ridge, n_null=a.n_null, n_control=a.n_control, lag=a.lag,
+        progress=log)
     paths, units, summary = chk.write(a.outdir)
+    log.say("done")
     for p in paths:
         print("wrote", p)
     m = [u["margin"] for u in units]

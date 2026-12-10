@@ -4,8 +4,8 @@
 # as one Slurm job and makes the log folder first.  Same layout and settings
 # style as submit_t4l_young.sh.
 #
-#   bash submit_syt_young.sh                         92 replicas, tau 500 ps, K 10
-#   REPEATS=10 TAG=ens10-a9 bash submit_syt_young.sh membership ensemble
+#   bash submit_syt_young.sh                         92 replicas, preset settings
+#   TAG=ens10 bash submit_syt_young.sh               preset settings (10 repeats)
 #   REPLICAS=1-46 bash submit_syt_young.sh           first half of the replicas
 #   PRESET=final/syt_final_tau1ns bash ...           another preset
 #   EXTRA="key=value ..." bash ...                   more settings
@@ -30,8 +30,8 @@ OUTROOT="${OUTROOT:-$PROJECT/results}"
 PDU_ENV="${PDU_ENV:-$HOME/pypdu-ng-env.sh}"
 REPLICAS="${REPLICAS:-1-92}"
 PRESET="${PRESET:-final/syt_final_tau0500ps}"
-K="${K:-10}"                                     # 'auto' = preset's rule
-REPEATS="${REPEATS:-1}"
+K="${K:-}"                                       # empty = the preset's value (recommended)
+REPEATS="${REPEATS:-}"                           # empty = the preset's ensemble-repeats
 EXTRA="${EXTRA:-}"
 TAG="${TAG:-}"
 TIME="${TIME:-48:00:00}"
@@ -45,7 +45,7 @@ if [ -z "${SLURM_JOB_ID:-}" ]; then
   [ -f "$SYTDIR/hsynapto-protein.pdb" ] || { echo "no $SYTDIR/hsynapto-protein.pdb"; exit 1; }
   echo "found $n Syt trajectories in $SYTDIR"
   mkdir -p "$OUTROOT/logs"
-  cmd=(sbatch --job-name="pdu_${PRESET##*/}_K${K}"
+  cmd=(sbatch --job-name="pdu_${PRESET##*/}${K:+_K$K}"
        --nodes=1 --ntasks-per-node=1 --cpus-per-task="$CPUS" --mem="$MEM"
        --gres=gpu:1,tmpfs:20G --time="$TIME"
        --output="$OUTROOT/logs/%x-%j.out"
@@ -82,6 +82,12 @@ mapfile -t F < <(printf '%s\n' "${F[@]}" | sort -t: -k1,1n | cut -d: -f2-)
 TOP="$SYTDIR/hsynapto-protein.pdb"
 
 TAU=$(echo "$PRESET" | sed -nE 's/.*tau0*([0-9]+(ps|ns)).*/\1/p')
+if [ -z "$K" ]; then
+  PPF="$(python -c 'import os, pdukit; print(os.path.dirname(pdukit.__file__))')/params/$PRESET.ppf"
+  K=$(sed -nE 's/^rse-components *= *(-?[0-9]+).*/\1/p' "$PPF" | head -1)
+  [ "$K" = -1 ] && K=auto
+  K_FROM_PRESET=1
+fi
 LABEL="SYT-R${#F[@]}-K$K-Tau${TAU:-x}${TAG:+-$TAG}"
 OUT="$OUTROOT/$LABEL"
 mkdir -p "$OUT" "$OUTROOT/feature_cache"
@@ -91,14 +97,18 @@ if [ -f "$OUT/results.json" ] && [ "${FORCE:-0}" != 1 ] \
   echo "finished already: $OUT (FORCE=1 to redo)"; exit 0
 fi
 
+# Science settings come from the preset; only explicit overrides are passed.
 SET=(device=cuda feature-cache="$OUTROOT/feature_cache")
-[ "$K" != auto ] && SET+=(rse-mode=fixed rse-components="$K")
-[ "$REPEATS" -gt 1 ] && SET+=(ensemble-repeats="$REPEATS")
+if [ -n "$K" ] && [ -z "${K_FROM_PRESET:-}" ]; then
+  if [ "$K" = auto ]; then SET+=(rse-mode=auto rse-components=-1)
+  else SET+=(rse-mode=fixed rse-components="$K"); fi
+fi
+[ -n "$REPEATS" ] && SET+=(ensemble-repeats="$REPEATS")
 # shellcheck disable=SC2206
-[ -n "${EXTRA:-}" ] && SET+=($EXTRA)
+[ -n "${EXTRA:-}" ] && { echo "!! EXTRA overrides the preset: $EXTRA"; SET+=($EXTRA); }
 
 echo "Syt C2A  replicas ${#F[@]} ($REPLICAS)  topology $(basename "$TOP")"
-echo "preset $PRESET  K $K  repeats $REPEATS  extra: ${EXTRA:-none}"
+echo "preset $PRESET  K $K${K_FROM_PRESET:+ (preset)}  repeats ${REPEATS:-preset}  extra: ${EXTRA:-none}"
 echo "out $OUT"
 nvidia-smi -L || true
 python -c "import pdukit, torch; print('pdukit', pdukit.__version__, '| torch', torch.__version__, '| cuda', torch.cuda.is_available())"

@@ -91,3 +91,10 @@ recovery-local-dim = 0
 recovery-channel-ranks = 1,2,4
 recovery-combinations = auto
 recovery-max-combinations = 256
+
+; growth safeguards (decision 10 Dec 2026, pdukit 1.0.5a10; also the defaults)
+max-size-fraction        = 0.25  ; no candidate grows past max(starts, a quarter of the residues)
+min-seed-fraction        = 0.10  ; at least 10% of residues are growth starts
+merge-overlap-measure    = overlap  ; shared / smaller set; jaccard only as a sensitivity check
+grow-size-adjust         = 0  ; experimental, failed the synthetic check (9 Dec)
+ensemble-repeats         = 1  ; mdCATH: one search per domain, only the number of units is used

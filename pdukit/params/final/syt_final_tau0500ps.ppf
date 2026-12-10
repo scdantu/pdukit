@@ -4,9 +4,9 @@ seed = 0
 frames         = 0
 stride         = 1
 rse-cutoff     = 15.0
-rse-components = -1  ; choose from rse-coverage
+rse-components = 10  ; fixed K = 10 (preprint runs, 10 Dec 2026)
 rse-coverage   = 0.9  ; median residue keeps 90% of its kinetic variance
-rse-mode       = auto
+rse-mode       = fixed
 rse-min-share  = 0.025  ; auto K, condition 2: drop modes adding < 2.5% (decision 27 Nov)
 min-seq-sep    = 2
 contact-cutoff = 8.0
@@ -91,3 +91,10 @@ recovery-local-dim = 0
 recovery-channel-ranks = 1,2,4
 recovery-combinations = auto
 recovery-max-combinations = 256
+
+; growth safeguards (decision 10 Dec 2026, pdukit 1.0.5a10; also the defaults)
+max-size-fraction        = 0.25  ; no candidate grows past max(starts, a quarter of the residues)
+min-seed-fraction        = 0.10  ; at least 10% of residues are growth starts
+merge-overlap-measure    = overlap  ; shared / smaller set; jaccard only as a sensitivity check
+grow-size-adjust         = 0  ; experimental, failed the synthetic check (9 Dec)
+ensemble-repeats         = 10  ; membership as co-membership over 10 searches (preprint protocol)

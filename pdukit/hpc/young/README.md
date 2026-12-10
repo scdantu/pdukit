@@ -27,7 +27,7 @@ inside the activated venv, then `pdu --help` shows the version.
 
 ## T4L runs
 
-    bash submit_t4l_young.sh                 # GA and L99A, 500 ps, K 10, replicas 1-10
+    bash submit_t4l_young.sh                 # GA and L99A, replicas 1-10, preset settings
     DRY=1 bash submit_t4l_young.sh           # show the sbatch command only
 
 See the header of `submit_t4l_young.sh` for the other settings (variants,
@@ -37,13 +37,22 @@ run is skipped unless `FORCE=1`.
 
 ## Syt C2A runs
 
-    bash submit_syt_young.sh                          # 92 replicas, 500 ps, K 10
-    REPEATS=10 TAG=ens10-a9 bash submit_syt_young.sh  # membership ensemble
+    bash submit_syt_young.sh                          # 92 replicas, preset settings
+    TAG=ens10 bash submit_syt_young.sh                # preset: 10 repeats, cap, seed floor
 
 Needs `$MDDIR/syt-upload/0cal_dynNN.1/hsynapto-protein-stride10.xtc` and
 `$MDDIR/syt-upload/hsynapto-protein.pdb` (copy the `syt-upload` folder from
 Isambard or the Mac first); the script checks before submitting.  Output goes
 to `SYT-R<n>-K<K>-Tau<tau>[-<TAG>]/`.
+
+## Settings live in the presets
+
+The science settings (K, repeats, size cap, seed floor, merge rule) are in the
+`final/*.ppf` presets.  The scripts pass only `device`, the feature cache and
+what you set explicitly (`K=`, `REPEATS=`, `EXTRA=`); an `EXTRA` override is
+printed with `!!` in the log.  The 500 ps presets reproduce the 1.0.5a10
+preprint runs exactly (K 10 fixed, 10 repeats, max-size-fraction 0.25,
+min-seed-fraction 0.10, overlap merge).
 
 ## Things that bit us
 

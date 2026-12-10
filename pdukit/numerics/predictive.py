@@ -112,13 +112,13 @@ def operator_correlations(train, test, src, tgt, ridge=1e-3, m=None):
     return np.sort(np.abs(r))[::-1]
 
 
-def pair_scores(train, test, cols, ridge=1e-3):
+def pair_scores(train, test, cols, ridge=1e-3, progress=None):
     """Directed held-out pair scores P[i, j] and the symmetric W.
 
     P[i, j] = sum of squared held-out canonical correlations between
     residue i's present and residue j's future.  W = (P + P') / 2 with a
     zero diagonal.  Residues with the same number of features are
-    processed in one batch.
+    processed in one batch.  ``progress(i, N)`` is called after each row.
     """
     N = len(cols)
     q = len(cols[0])
@@ -144,6 +144,8 @@ def pair_scores(train, test, cols, ridge=1e-3):
         vb = np.einsum("jak,jab,jbk->jk", B, tyy, B)
         r = num / np.sqrt(np.maximum(va * vb, 1e-300))
         P[i] = (r ** 2).sum(1)
+        if progress is not None:
+            progress(i + 1, N)
     W = 0.5 * (P + P.T)
     np.fill_diagonal(W, 0.0)
     return P, W

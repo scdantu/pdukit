@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "pdu: COG 2.1 detection of protein dynamical units from molecular dynamics"
-version: 1.0.5a10
-date-released: 2026-12-09
+version: 1.0.5a11
+date-released: 2026-12-10
 license: GPL-3.0-or-later
 authors:
   - family-names: Dantu
