@@ -10,6 +10,7 @@ import pytest
 from pdukit.io.results.membership import AffinityReader, MembershipReader
 from pdukit.numerics.ensemble import partner_stability, stack_repeats
 from pdukit.numerics.unit_coupling import (
+    consensus_groups,
     consensus_units,
     display_order,
     row_change,
@@ -109,6 +110,20 @@ def test_consensus_and_order():
     assert [5, 6, 7, 8, 9, 10] in loose
     order = display_order(groups, N)
     assert sorted(order.tolist()) == list(range(N))
+
+
+def test_consensus_groups_average_linkage():
+    """The reported rule: average linkage on 1 - C, cut 0.5."""
+    C, n_valid, assigned = stack_repeats(CORES, N)
+    rate = assigned.mean(axis=0)
+    groups = consensus_groups(C, n_valid=n_valid, min_valid=2,
+                              assigned=rate, cut=0.5)
+    assert groups == [[0, 1, 2, 3, 4], [6, 7, 8, 9, 10]]   # 5: one repeat only
+    # one strong pair does not chain two blocks together
+    B = np.zeros((8, 8))
+    B[:4, :4] = B[4:, 4:] = 1.0
+    B[3, 4] = B[4, 3] = 1.0
+    assert consensus_groups(B, cut=0.5) == [[0, 1, 2, 3], [4, 5, 6, 7]]
 
 
 def test_row_change_and_links():

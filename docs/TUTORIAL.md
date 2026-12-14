@@ -187,7 +187,7 @@ compare runs with each other.
 
 ```bash
 pdu track    RUN_100ps RUN_500ps ... -o tables/   # residues and units across lags
-pdu ensemble RUN... -o tables/                    # membership as a field
+pdu ensemble RUN... -o tables/                    # membership as a field (one run or several)
 pdu refmodes RUN -f rep*.xtc -s top.pdb -o tables/  # units vs fixed references
 pdu converge FULL RUN... -o tables/               # how much trajectory was needed
 ```
@@ -204,8 +204,19 @@ to the search itself, and labels each residue chassis, adaptive or
 unconverged.  Pass `--group-scale 4` when the replica groups overlap by
 four fifths, as a leave-one-fifth-out jackknife does.
 
+For each run (one is enough) it writes `<run>_membership_residues.csv`
+(per residue: share of repeats in a unit core, class mix, partner
+stability, companions, consensus group and how firmly the residue belongs
+to it) and `<run>_membership_groups.csv`.  Consensus groups are made by
+average linkage on 1 - C over the residues in a core in at least half the
+repeats, merged while their average co-membership is at least 0.5
+(`--consensus-cut`), groups of four or more; `pdu view` draws the same
+groups.  These are the units to report, not the units of one repeat.
+
 | table | one row per |
 |---|---|
+| `<run>_membership_residues.csv` | residue of that run |
+| `<run>_membership_groups.csv` | consensus group of that run |
 | `ensemble_pairs.csv` | residue pair: mean co-membership, variance shares, verdict |
 | `ensemble_residues.csv` | residue: partner stability, companions, verdict |
 | `ensemble_grid.csv` | run: where it sits on the lag x group grid |

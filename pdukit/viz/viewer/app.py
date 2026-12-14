@@ -200,10 +200,13 @@ def main():
             "Run B (compare)", ["none"] + [r for r in runs if r != run_a],
             format_func=lambda r: r.split("/")[-1],
         )
-        threshold = st.slider("Consensus: together in at least", 0.5, 1.0,
-                              0.9, 0.05,
-                              help="share of seeds two residues must share "
-                              "a core to join one consensus group")
+        threshold = st.slider("Consensus: average co-membership at least",
+                              0.3, 0.9, 0.5, 0.05,
+                              help="groups are merged while their residues "
+                              "share a core in at least this share of the "
+                              "seeds on average (average linkage); residues "
+                              "in a core in fewer than half the seeds join "
+                              "no group")
         modes = [m for m in ColourMode]
         if run_b == "none":
             modes.remove(ColourMode.CHANGE)

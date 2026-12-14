@@ -20,7 +20,7 @@ numbers the residues from N when the file starts at 1.  The 3D view loads
 |---|---|
 | Residue classes | core, shared (in two cores), port, bridge, not assigned; ports, shared and bridges also as spheres |
 | Units (this run) | each unit core in its colour, ports as spheres in their unit's colour, bridges magenta |
-| Units (consensus over seeds) | groups of residues in the same core in at least the chosen share of seeds (slider), counting only pairs seen in at least half the seeds |
+| Units (consensus over seeds) | consensus groups by average linkage on 1 - co-membership: residues in a core in at least half the seeds, merged while their average co-membership is at least the slider value (default 0.5), groups of four or more; the same groups as `pdu ensemble` |
 | Partner stability over seeds | 1 = same partners in every seed |
 | Share of seeds in a core | how often the residue belongs to any core |
 | Affinity margin | change in inflow (nu_in) for the best minus the second unit |

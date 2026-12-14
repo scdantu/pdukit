@@ -88,3 +88,28 @@ Add `--gres=gpu:1` if the queue only takes GPU jobs.  Writes
 `admissibility_pair_scores.csv` into `<run>/admissibility/`.  Needs a pdukit
 with `pdu admissible` (the release after 1.0.5a8, or an editable install of
 a checkout at or after the commit that added it).
+
+## Whole mdCATH (`submit_mdcath_young.sh`)
+
+All 5398 domains at 320 K, tau 1 ns, fixed K = 8, one search per domain
+(`final/mdcath_final`).  Disk is scarce, so each domain is downloaded, converted
+and run inside the job's node-local tmpfs: the `.h5` is deleted right after
+conversion and the XTC trajectories after the run.  Kept per domain (about
+10 MB): `topology.pdb`, `conversion.json`, `run/` (results) and
+`features/feats_*.npz` (so `pdu admissible` and a time-shifted control can be
+run later without downloading again).
+
+```
+python -m pip install "pdukit[xtc,mdcath]==1.0.5a12" huggingface_hub mdtraj   # once, in the venv
+PREPARE=1 bash submit_mdcath_young.sh     # once: mdcath_all.tsv (login node, needs network)
+ROWS=1 bash submit_mdcath_young.sh        # test one domain, read the log
+bash submit_mdcath_young.sh               # everything: 20 domains per task, 16 tasks at once
+bash submit_mdcath_young.sh status        # done / failed / to do, disk used
+```
+
+Resubmitting the same command only does what is missing.  If GPU nodes cannot
+reach huggingface.co (the test task fails with "no .h5" or a connection
+error), submit with `ONLINE=0` and run the stager on the login node:
+`nohup bash stage_mdcath_young.sh > $PROJECT/mdcath/stager.log 2>&1 &`.
+It downloads only what running tasks ask for (at most two files per task).
+Settings: `PER_TASK`, `MAXRUN`, `TIME`, `MEM`, `K`, `OUT` (see the script header).

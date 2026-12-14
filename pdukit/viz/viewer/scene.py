@@ -185,8 +185,9 @@ class StructureScene:
                           radius=0.18)
         self.legend = [(pal.unit(g), f"group {g} ({len(m)})")
                        for g, m in enumerate(v.consensus)]
-        self.legend.append((pal.protein, "no group (together in < "
-                            f"{v.threshold:.0%} of seeds)"))
+        self.legend.append((pal.protein, "no group (average co-membership "
+                            f"< {v.threshold:.0%} or in a core in < half "
+                            "the seeds)"))
         if self.opt.show_links:
             self._links(v.consensus, list(range(len(v.consensus))))
 

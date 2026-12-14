@@ -4,9 +4,9 @@ seed = 0
 frames         = 0
 stride         = 1
 rse-cutoff     = 15.0
-rse-components = -1  ; choose from rse-coverage
+rse-components = 8  ; fixed K = 8 (decision 10 Dec 2026: ~2,300 frames per domain)
 rse-coverage   = 0.9  ; median residue keeps 90% of its kinetic variance
-rse-mode       = auto
+rse-mode       = fixed
 rse-min-share  = 0.025  ; auto K, condition 2: drop modes adding < 2.5% (decision 27 Nov)
 min-seq-sep    = 2
 contact-cutoff = 8.0

@@ -1,5 +1,6 @@
 """The pdu ensemble tables (pdukit.analysis.ensemble)."""
 
+import csv
 import json
 
 import numpy as np
@@ -145,13 +146,15 @@ def test_residue_table_has_a_row_per_residue(tmp_path):
     assert int(rows[0]["n_companions"]) == 3
 
 
-def test_main_needs_two_runs_with_an_ensemble(tmp_path, capsys):
+def test_main_skips_runs_without_an_ensemble(tmp_path, capsys):
     write_run(tmp_path / "a", cores=TOGETHER)
     (tmp_path / "plain").mkdir()
     code = main([str(tmp_path / "a"), str(tmp_path / "plain"),
                  "-o", str(tmp_path / "t")])
-    assert code == 1
-    assert "skipped" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert code == 0 and "skipped" in out and "one run" in out
+    assert not (tmp_path / "t" / "ensemble_pairs.csv").exists()
+    assert main([str(tmp_path / "plain"), "-o", str(tmp_path / "u")]) == 1
 
 
 def test_main_writes_the_tables(tmp_path, capsys):
@@ -214,3 +217,19 @@ def test_too_few_companions_is_undecided_not_loose(tmp_path):
     rows = _read(paths[1])
     assert rows[0]["verdict"] == "undecided"
     assert int(rows[0]["n_companions"]) == 1
+
+
+def test_one_run_writes_membership_tables(tmp_path):
+    """One run is enough for the per-residue and per-group tables."""
+    cores = [[[0, 1, 2, 3], [4, 5, 6, 7]]] * 3 + [[[0, 1, 2], [4, 5, 6]]]
+    folder = write_run(tmp_path / "solo", cores=cores,
+                       seeds=(0, 1000, 2000, 3000))
+    out = tmp_path / "tables"
+    assert main([str(folder), "-o", str(out)]) == 0
+    rows = list(csv.DictReader(open(out / "solo_membership_residues.csv")))
+    assert len(rows) == N_RES
+    assert float(rows[3]["assigned_rate"]) == 0.75
+    assert rows[0]["consensus_group"] != rows[4]["consensus_group"]
+    groups = list(csv.DictReader(open(out / "solo_membership_groups.csv")))
+    assert sorted(g["residues"] for g in groups) == ["0 1 2 3", "4 5 6 7"]
+    assert not (out / "ensemble_pairs.csv").exists()

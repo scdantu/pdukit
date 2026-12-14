@@ -12,7 +12,7 @@ from pdukit.errors import PduError
 from pdukit.io.results.membership import AffinityReader, MembershipReader
 from pdukit.io.results.reader import ResultsReader
 from pdukit.numerics.unit_coupling import (
-    consensus_units,
+    consensus_groups,
     display_order,
     row_change,
     unit_links,
@@ -91,7 +91,7 @@ class RunView:
     (for example 140 for synaptotagmin C2A numbered from 1 in the file).
     """
 
-    def __init__(self, rundir, structure, first_residue=None, threshold=0.9):
+    def __init__(self, rundir, structure, first_residue=None, threshold=0.5):
         """Read the run folder and match its residues to the structure."""
         self.rundir = Path(rundir)
         self.name = self.rundir.name
@@ -106,11 +106,12 @@ class RunView:
         self.threshold = threshold
         self.consensus = []
         if self.membership is not None:
-            self.consensus = consensus_units(
+            self.consensus = consensus_groups(
                 self.membership.comembership,
-                threshold,
                 n_valid=self.membership.n_valid,
                 min_valid=self.min_valid(),
+                assigned=self.membership.assigned.mean(axis=0),
+                cut=threshold,
             )
         rho = self.results.get("predictive_graph", {}).get("rho")
         self.rho = np.asarray(rho, dtype=float) if rho is not None else None

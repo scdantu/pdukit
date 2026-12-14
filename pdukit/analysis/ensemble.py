@@ -30,6 +30,21 @@ Tables written:
                          and noise share over its partners, and the
                          verdict that follows
   ensemble_grid.csv      which run filled each (lag, group) cell
+
+With one run (or for each run given), per-run tables of the membership
+itself:
+
+  <run>_membership_residues.csv  per residue: share of repeats in a unit
+                         core, class mix, partner stability, companions,
+                         consensus group and how firmly it belongs
+  <run>_membership_groups.csv    per consensus group: size, mean
+                         co-membership inside, residues
+
+Consensus groups: average linkage on 1 - C over the residues in a core in
+at least half the repeats, merged while their average co-membership is at
+least ``--consensus-cut`` (0.5), groups of four or more; pairs seen in
+fewer than half the repeats count as never together.  The pairs and
+residues tables above need two or more runs.
 """
 
 from __future__ import annotations
@@ -43,8 +58,14 @@ import numpy as np
 
 from pdukit.io.results.reader import load_numbering
 from pdukit.io.tables import CsvWriter
-from pdukit.numerics.ensemble import CLASSES, decompose, permutation_floor
+from pdukit.numerics.ensemble import (
+    CLASSES,
+    decompose,
+    permutation_floor,
+    stack_repeats,
+)
 from pdukit.numerics.ensemble import verdicts as pair_verdicts
+from pdukit.numerics.unit_coupling import consensus_groups
 
 FILE = "membership_ensemble.npz"
 
@@ -301,6 +322,59 @@ def write_tables(runs, outdir, n_perm=200, seed=0, top=10,
     return [p1, p2, p3], verdict, (lags, groups, seeds)
 
 
+def membership_tables(run, outdir, cut=0.5, companion=0.9, min_size=4):
+    """Write one run's per-residue and per-group membership tables.
+
+    Returns (paths, groups).  See the module docstring for the columns
+    and the consensus rule.
+    """
+    C, n_valid, assigned = stack_repeats(run.cores, run.n_res)
+    R = len(run.cores)
+    min_valid = max(1, int(np.ceil(0.5 * R)))
+    rate = assigned.mean(axis=0)
+    groups = consensus_groups(C, n_valid=n_valid, min_valid=min_valid,
+                              assigned=rate, cut=cut, min_size=min_size)
+    Cm = np.array(C, dtype=float)
+    Cm[n_valid < min_valid] = np.nan
+    np.fill_diagonal(Cm, np.nan)
+    group_of = np.full(run.n_res, -1)
+    for g, members in enumerate(groups):
+        group_of[members] = g
+    num = run.numbering
+    rows = []
+    for i in range(run.n_res):
+        row = {"residue": i, "resid": num.resid(i), "chain": num.chain(i),
+               "assigned_rate": _r(rate[i], 3)}
+        for k, name in enumerate(CLASSES):
+            row[f"frac_{name}"] = _r(float((run.classes[:, i] == k).mean()), 3)
+        row["partner_stability"] = _r(float(run.stability[i]), 3)
+        row["companions"] = int(np.nansum(Cm[i] >= companion))
+        row["partners_c50"] = int(np.nansum(Cm[i] >= 0.5))
+        g = int(group_of[i])
+        row["consensus_group"] = g if g >= 0 else ""
+        if g >= 0:
+            others = [j for j in groups[g] if j != i]
+            row["group_confidence"] = _r(float(np.nanmean(Cm[i, others])), 3)
+        else:
+            row["group_confidence"] = ""
+        rows.append(row)
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    name = run.path.resolve().name
+    p1 = CsvWriter(out / f"{name}_membership_residues.csv").write(rows)
+    grows = []
+    for g, members in enumerate(groups):
+        sub = Cm[np.ix_(members, members)]
+        grows.append({
+            "group": g, "size": len(members),
+            "mean_comembership": _r(float(np.nanmean(sub)), 3),
+            "residues": " ".join(map(str, members)),
+            "resids": " ".join(str(num.resid(i)) for i in members),
+        })
+    p2 = CsvWriter(out / f"{name}_membership_groups.csv").write(grows)
+    return [p1, p2], groups
+
+
 def main(argv=None):
     """Membership as a field over lag and data (``pdu ensemble``)."""
     ap = argparse.ArgumentParser(
@@ -317,6 +391,9 @@ def main(argv=None):
     ap.add_argument("--companion", type=float, default=0.9,
                     help="a residue's companions share a core with it in "
                     "at least this fraction of the searches (default 0.9)")
+    ap.add_argument("--consensus-cut", type=float, default=0.5,
+                    help="consensus groups: merge while the average "
+                    "co-membership is at least this (default 0.5)")
     ap.add_argument("--min-core", type=int, default=3,
                     help="companions needed before a residue is judged "
                     "(default 3)")
@@ -332,10 +409,24 @@ def main(argv=None):
     missing = [r for r in a.runs if r not in have]
     for r in missing:
         print(f"skipped (no {FILE}): {r}")
-    if len(have) < 2:
-        print("need at least two runs with a membership ensemble")
+    if not have:
+        print("no run with a membership ensemble (made with "
+              "--set ensemble-repeats=N)")
         return 1
     runs = [EnsembleRun(r, basis=a.basis) for r in have]
+    for k, run in enumerate(runs, 1):
+        paths, groups = membership_tables(
+            run, a.outdir, cut=a.consensus_cut, companion=a.companion)
+        sizes = " ".join(str(len(g)) for g in groups)
+        print(f"[{k}/{len(runs)}] {run.path.name}: {len(run.cores)} repeats, "
+              f"{len(groups)} consensus groups ({sizes or 'none'})")
+        for p in paths:
+            if p:
+                print("wrote", p)
+    if len(runs) < 2:
+        print("one run: membership tables only (the lag / replica-group "
+              "comparison needs two or more runs)")
+        return 0
     paths, verdict, (lags, groups, seeds) = write_tables(
         runs, a.outdir, n_perm=a.n_perm, seed=a.seed,
         top=a.top_partners, group_scale=a.group_scale,
